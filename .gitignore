@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+data/raw/
+*.gpkg
+test_ee.py
+.env
+data/processed/era5_dekadal_combined.csv
+data/processed/chirps_dekadal_combined.csv
