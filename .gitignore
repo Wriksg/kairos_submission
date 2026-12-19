@@ -1,9 +1,16 @@
+# Environment
 venv/
 __pycache__/
 *.pyc
-data/raw/
-*.gpkg
-test_ee.py
 .env
-data/processed/era5_dekadal_combined.csv
-data/processed/chirps_dekadal_combined.csv
+
+# Raw datasets (large, regenerable via GEE export scripts)
+data/raw/
+
+# Processed/combined datasets (large, regenerable via merge scripts)
+data/processed/*.csv
+data/processed/*.geojson
+data/processed/*.gpkg
+
+# Test/credential files
+test_ee.py
