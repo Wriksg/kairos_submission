@@ -237,7 +237,7 @@ def build_features():
         print("FATAL ERROR: Temporal leakage detected in feature matrix. Pipeline halted.")
         sys.exit(1)
 
-    final_df.to_parquet("kairos_features_2002_2024.parquet")
+    final_df.to_parquet("data/processed/kairos_features_2002_2024.parquet")
     print(f"\nSUCCESS: Feature matrix created. Shape: {final_df.shape}")
     print(f"Total Feature Columns: {len([c for c in final_df.columns if c not in ['taluka_id', 'year', 'dekad_of_year']])}")
     return final_df

@@ -5,10 +5,14 @@ edition = "2021"
 
 [lib]
 name = "kairos_physics"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["extension-module"]
+extension-module = ["pyo3/extension-module"]
 
 [dependencies]
-pyo3 = { version = "0.22", features = ["extension-module"] }
+pyo3 = "0.22"
 numpy = "0.22"
 rayon = "1.10"
 statrs = "0.17"
