@@ -101,7 +101,11 @@ class DispatchProblem:
     # Hard limits
     fleet_max_trips: int
     budget_inr: float
+    tanker_volume_kl: float = 12.0
     drought_risk_gate: float = 0.35  # Spec gate: P_mod_j >= 0.35 alone
+    rural_population_standin: np.ndarray | None = None
+    stressed_fraction_standin: np.ndarray | None = None
+    lpcd_standin: float = 55.0
     max_demand_saturation: float = 1.0
     # Per-reservoir daily extraction cap (kL/day) from 5% live storage rule
     v_daily_avail_kl: np.ndarray | None = None
@@ -121,6 +125,15 @@ class DispatchProblem:
             for i, rid in enumerate(self.reservoir_ids)
         ]
         return np.asarray(vals, dtype=float)
+
+    def resolved_demand_kl(self) -> np.ndarray:
+        if self.rural_population_standin is not None and self.stressed_fraction_standin is not None:
+            return derive_demand_kl_standin(
+                self.rural_population_standin,
+                self.stressed_fraction_standin,
+                lpcd_standin=self.lpcd_standin,
+            )
+        return np.asarray(self.demand_kl, dtype=float)
 
     def display_labels_by_id(self) -> dict[str, str]:
         _, names_by_id = load_reservoir_catalog()
@@ -172,6 +185,7 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
     cropland_standin = prob.resolved_cropland_standin()
     f_max_lakhs = prob.resolved_fodder_max_lakhs()
     v_daily_avail = prob.resolved_v_daily_avail_kl()
+    demand_kl = prob.resolved_demand_kl()
 
     # Objective: maximize sum(x_weights[t]*x[r,t]) + sum(w_crop*p_mod[t]*cropland[t]*f[t])
     f_weights = prob.w_crop * prob.p_mod_synthetic * cropland_standin * eligible_mask
@@ -199,10 +213,11 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
         lbs.append(-np.inf)
         ubs.append(float(prob.reservoir_cap_kl[r]))
 
-    # 1b. Per-reservoir daily extraction cap V_daily_avail[r]
+    # 1b. Per-reservoir daily extraction cap V_daily_avail[r] (kL/day)
+    tanker_kl = float(prob.tanker_volume_kl)
     for r in range(r_count):
         row = np.zeros(n_vars)
-        row[r * t_count : (r + 1) * t_count] = 1.0
+        row[r * t_count : (r + 1) * t_count] = tanker_kl
         rows.append(row)
         lbs.append(-np.inf)
         ubs.append(float(v_daily_avail[r]))
@@ -214,7 +229,7 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
             row[r * t_count + t] = 1.0
         rows.append(row)
         lbs.append(-np.inf)
-        ubs.append(float(prob.max_demand_saturation * prob.demand_kl[t]))
+        ubs.append(float(prob.max_demand_saturation * demand_kl[t]))
 
     # 3. Fleet limit
     row_fleet = np.zeros(n_vars)
@@ -323,7 +338,9 @@ def verify_hard_constraints(prob: DispatchProblem, sol: dict[str, Any]) -> dict[
     return {
         "fleet_limit_ok": bool(x.sum() <= prob.fleet_max_trips + 1e-6),
         "reservoir_cap_ok": bool(np.all(x.sum(axis=1) <= prob.reservoir_cap_kl + 1e-6)),
-        "v_daily_avail_ok": bool(np.all(x.sum(axis=1) <= v_daily_avail + 1e-6)),
+        "v_daily_avail_ok": bool(
+            np.all(float(prob.tanker_volume_kl) * x.sum(axis=1) <= v_daily_avail + 1e-6)
+        ),
         "fodder_cap_ok": bool(np.all(f_lakhs <= f_max_lakhs + 1e-6)),
         "budget_ok": bool((x * trip_cost).sum() + f_lakhs.sum() * 1e5 <= prob.budget_inr + 1e-6),
         "demand_saturation_ok": bool(
