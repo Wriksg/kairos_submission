@@ -103,3 +103,53 @@ def test_all_dry_fallback_allocates_fodder_and_alerts():
     assert np.all(sol["x_trips"] == 0.0)
     assert np.any(sol["f_fodder_lakhs"] > 0.0)
     assert sol["jaldoot_alert"] is True
+
+
+def test_sensitivity_shock_scales():
+    base = m.DispatchProblem(
+        reservoir_ids=["RES_JAY", "RES_YEL"],
+        taluka_ids=["T1_HIGH", "T2_MED", "T3_LOW_GATED"],
+        reservoir_cap_kl=np.array([120.0, 120.0]),
+        v_daily_avail_kl=np.array([96.0, 96.0]),
+        demand_kl=np.array([48.0, 48.0, 24.0]),
+        road_dist_km=np.array([[20.0, 30.0, 10.0], [25.0, 35.0, 15.0]]),
+        fuel_rate_inr_per_km=42.0,
+        p_sev_synthetic=np.array([0.40, 0.20, 0.05]),
+        p_mod_synthetic=np.array([0.38, 0.36, 0.05]),
+        fleet_max_trips=12,
+        budget_inr=2_000_000.0,
+        drought_risk_gate=0.35,
+    )
+
+    expected_trips = {1.0: 12.0, 0.7: 10.0, 0.5: 8.0}
+
+    for scale in (1.0, 0.7, 0.5):
+        shock = m.DispatchProblem(
+            **{
+                **base.__dict__,
+                "v_daily_avail_kl": np.maximum(
+                    0.0, np.asarray(base.v_daily_avail_kl, dtype=float) * scale
+                ),
+                "p_mod_synthetic": np.clip(
+                    base.p_mod_synthetic + (0.15 if scale < 1.0 else 0.0), 0.0, 1.0
+                ),
+                "p_sev_synthetic": np.clip(
+                    base.p_sev_synthetic + (0.20 if scale < 1.0 else 0.0), 0.0, 1.0
+                ),
+            }
+        )
+        out = m.solve_with_sensitivity(base, shock)
+        delta = out["delta"]
+
+        add_tankers = float(delta["additional_tankers_needed"])
+        trip_loss = float(delta["supply_capped_trip_loss"])
+
+        assert trip_loss == max(0.0, -add_tankers)
+        assert float(delta["baseline_total_trips"]) == 12.0
+        assert float(delta["shocked_total_trips"]) == expected_trips[scale]
+
+        newly_capped = delta["newly_capped_reservoirs"]
+        if scale == 0.5:
+            assert "RES_YEL" in newly_capped
+        else:
+            assert "RES_YEL" not in newly_capped
