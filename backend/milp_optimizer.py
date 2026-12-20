@@ -350,15 +350,19 @@ def solve_naive_greedy_baseline(prob: DispatchProblem) -> dict[str, Any]:
     weights = 1.0 + 2.0 * prob.p_sev_synthetic + 1.0 * prob.p_mod_synthetic
     v_daily_avail = prob.resolved_v_daily_avail_kl()
 
+    eligible_t = prob.p_mod_synthetic >= prob.drought_risk_gate
+
     candidates = []
     for r in range(r_count):
         for t in range(t_count):
+            if not eligible_t[t]:
+                continue
             denom = max(float(trip_cost[r, t]), 1e-6)
             candidates.append((float(risk[t]) / denom, r, t))
     candidates.sort(reverse=True)
 
     rem_res = np.minimum(prob.reservoir_cap_kl.astype(float), v_daily_avail).copy()
-    rem_dem = (prob.max_demand_saturation * prob.demand_kl).astype(float).copy()
+    rem_dem = prob.resolved_demand_kl().astype(float).copy()
     rem_fleet = float(prob.fleet_max_trips)
     rem_budget = float(prob.budget_inr)
 
