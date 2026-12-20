@@ -1,0 +1,15 @@
+{
+  "taluka_id": "MH_LAT_02",
+  "taluka_name": "Ausa",
+  "date_label": "2023-07-d2",
+  "year": 2023,
+  "month": 7,
+  "dekad": 2,
+  "scene_count": 2,
+  "bounds": {
+    "west": 76.27703099978089,
+    "south": 18.02101099955803,
+    "east": 76.73871599994351,
+    "north": 18.35597199960813
+  }
+}
