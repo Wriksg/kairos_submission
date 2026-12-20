@@ -1,0 +1,15 @@
+{
+  "taluka_id": "MH_DHA_05",
+  "taluka_name": "Paranda",
+  "date_label": "2023-07-d2",
+  "year": 2023,
+  "month": 7,
+  "dekad": 2,
+  "scene_count": 2,
+  "bounds": {
+    "west": 75.28530100004116,
+    "south": 18.134409000275184,
+    "east": 75.66080982131626,
+    "north": 18.561673999555467
+  }
+}

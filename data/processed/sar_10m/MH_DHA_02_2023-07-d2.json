@@ -1,0 +1,15 @@
+{
+  "taluka_id": "MH_DHA_02",
+  "taluka_name": "Dharashiv",
+  "date_label": "2023-07-d2",
+  "year": 2023,
+  "month": 7,
+  "dekad": 2,
+  "scene_count": 2,
+  "bounds": {
+    "west": 75.9243770003983,
+    "south": 18.00943599997146,
+    "east": 76.31864899985152,
+    "north": 18.426417999890816
+  }
+}
