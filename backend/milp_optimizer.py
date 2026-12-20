@@ -3,15 +3,52 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
+from pathlib import Path
 from typing import Any
 import numpy as np
 from scipy.optimize import LinearConstraint, milp
 
 
 SYNTHETIC_PROVENANCE_FLAG = (
-    "SYNTHETIC_STANDIN: P_sev and P_mod are placeholder drought probabilities "
-    "pending Wrik's real forecast output — DO NOT cite as live forecast benchmarks."
+    "SYNTHETIC_STANDIN: P_sev, P_mod, fodder caps, and cropland/population fields "
+    "include stand-in values pending Wrik's real forecast/inputs — DO NOT cite as live benchmarks."
 )
+
+
+def derive_demand_kl_standin(
+    rural_population_standin: np.ndarray,
+    stressed_fraction_standin: np.ndarray,
+    lpcd_standin: float = 55.0,
+) -> np.ndarray:
+    """Trace demand_kl[t] back to rural_population_STANDIN and stressed-fraction _STANDIN."""
+    pop = np.asarray(rural_population_standin, dtype=float)
+    frac = np.asarray(stressed_fraction_standin, dtype=float)
+    stressed_pop = pop * frac
+    return (stressed_pop * float(lpcd_standin)) / 1000.0
+
+
+def load_reservoir_daily_avail_kl(
+    reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
+    allocation_fraction: float = 0.05,
+) -> dict[str, float]:
+    """Pull 5% of designed_live_storage_mcm from reservoirs_marathwada.json (converted to kL/day)."""
+    path = Path(reservoirs_path)
+    if not path.exists():
+        return {}
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    records = payload.get("reservoirs", payload) if isinstance(payload, dict) else payload
+    out: dict[str, float] = {}
+    if isinstance(records, list):
+        for idx, rec in enumerate(records):
+            if not isinstance(rec, dict):
+                continue
+            key = str(rec.get("id") or rec.get("code") or rec.get("name") or f"RES_{idx}")
+            live_mcm = rec.get("designed_live_storage_mcm")
+            if live_mcm is not None:
+                # 1 MCM = 1e6 m^3 = 1e6 kL; liters/day = kL/day * 1000
+                out[key] = float(live_mcm) * float(allocation_fraction) * 1e6
+    return out
 
 
 @dataclass(frozen=True)
@@ -30,9 +67,40 @@ class DispatchProblem:
     # Hard limits
     fleet_max_trips: int
     budget_inr: float
-    drought_risk_gate: float = 0.25  # Minimum (p_sev + p_mod) to qualify for dispatch
+    drought_risk_gate: float = 0.35  # Spec gate: P_mod_j >= 0.35 alone
     max_demand_saturation: float = 1.0
+    # Per-reservoir daily extraction cap (kL/day) from 5% live storage rule
+    v_daily_avail_kl: np.ndarray | None = None
+    # Fodder (f_j in ₹ Lakhs, shape (T,))
+    rainfed_cropland_km2_standin: np.ndarray | None = None
+    fodder_max_lakhs_standin: np.ndarray | None = None
+    w_crop: float = 1.0
+    fodder_cap_share_standin: float = 0.25
     provenance: str = SYNTHETIC_PROVENANCE_FLAG
+
+    def resolved_v_daily_avail_kl(self) -> np.ndarray:
+        if self.v_daily_avail_kl is not None:
+            return np.asarray(self.v_daily_avail_kl, dtype=float)
+        loaded = load_reservoir_daily_avail_kl()
+        vals = [
+            float(loaded.get(rid, self.reservoir_cap_kl[i]))
+            for i, rid in enumerate(self.reservoir_ids)
+        ]
+        return np.asarray(vals, dtype=float)
+
+    def resolved_cropland_standin(self) -> np.ndarray:
+        if self.rainfed_cropland_km2_standin is not None:
+            return np.asarray(self.rainfed_cropland_km2_standin, dtype=float)
+        return np.ones(len(self.taluka_ids), dtype=float)
+
+    def resolved_fodder_max_lakhs(self) -> np.ndarray:
+        if self.fodder_max_lakhs_standin is not None:
+            return np.asarray(self.fodder_max_lakhs_standin, dtype=float)
+        t_count = len(self.taluka_ids)
+        pop_shares = np.maximum(self.demand_kl, 1e-6)
+        pop_shares = pop_shares / pop_shares.sum()
+        budget_lakhs = float(self.budget_inr) / 1e5
+        return self.fodder_cap_share_standin * budget_lakhs * pop_shares
 
 
 def make_synthetic_drought_probs(
@@ -47,39 +115,45 @@ def make_synthetic_drought_probs(
 
 
 def _priority_weights(prob: DispatchProblem) -> np.ndarray:
-    """Risk-weighted value per kL delivered to Taluka j."""
-    risk = prob.p_sev_synthetic + prob.p_mod_synthetic
-    eligible = (risk >= prob.drought_risk_gate).astype(float)
+    """Risk-weighted value per trip to Taluka j under P_mod >= drought_risk_gate."""
+    eligible = (prob.p_mod_synthetic >= prob.drought_risk_gate).astype(float)
     return (1.0 + 2.0 * prob.p_sev_synthetic + 1.0 * prob.p_mod_synthetic) * eligible
 
 
 def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
-    """Solve integer dispatch x[r, t] (trips) via MILP (HiGHS)."""
+    """Solve integer trips x[r, t] and continuous fodder f[t] (₹ Lakhs) via MILP (HiGHS)."""
     r_count = len(prob.reservoir_ids)
     t_count = len(prob.taluka_ids)
-    n_vars = r_count * t_count
+    n_x = r_count * t_count
+    n_vars = n_x + t_count  # [x_flat..., f_lakhs...]
 
-    trip_cost = 2.0 * prob.road_dist_km * prob.fuel_rate_inr_per_km  # (R, T)
-    risk = prob.p_sev_synthetic + prob.p_mod_synthetic
-    eligible_mask = (risk >= prob.drought_risk_gate).astype(float)  # (T,)
-    weights = _priority_weights(prob)
+    trip_cost = 2.0 * prob.road_dist_km * prob.fuel_rate_inr_per_km  # INR, shape (R, T)
+    eligible_mask = (prob.p_mod_synthetic >= prob.drought_risk_gate).astype(float)
+    x_weights = _priority_weights(prob)
 
-    # Objective: maximize sum(weights[t] * x[r, t])  <=>  minimize -weights[t] * x[r, t]
-    c = np.tile(-weights, r_count)
+    cropland_standin = prob.resolved_cropland_standin()
+    f_max_lakhs = prob.resolved_fodder_max_lakhs()
+    v_daily_avail = prob.resolved_v_daily_avail_kl()
 
-    # Upper bounds per variable: 0 if gated out, else integer up to max trips
+    # Objective: maximize sum(x_weights[t]*x[r,t]) + sum(w_crop*p_mod[t]*cropland[t]*f[t])
+    f_weights = prob.w_crop * prob.p_mod_synthetic * cropland_standin * eligible_mask
+    c = np.concatenate([np.tile(-x_weights, r_count), -f_weights])
+
     max_per_pair = int(max(prob.fleet_max_trips, 0))
+    lb = np.zeros(n_vars, dtype=float)
     ub = np.zeros(n_vars, dtype=float)
     for r in range(r_count):
         for t in range(t_count):
             if eligible_mask[t] > 0.0:
                 ub[r * t_count + t] = max_per_pair
+    for t in range(t_count):
+        ub[n_x + t] = float(f_max_lakhs[t]) if eligible_mask[t] > 0.0 else 0.0
 
     rows: list[np.ndarray] = []
     lbs: list[float] = []
     ubs: list[float] = []
 
-    # 1. Reservoir cap: sum_t x[r, t] <= reservoir_cap_kl[r]
+    # 1a. Reservoir cap (kL)
     for r in range(r_count):
         row = np.zeros(n_vars)
         row[r * t_count : (r + 1) * t_count] = 1.0
@@ -87,7 +161,15 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
         lbs.append(-np.inf)
         ubs.append(float(prob.reservoir_cap_kl[r]))
 
-    # 2. Demand saturation: sum_r x[r, t] <= max_demand_saturation * demand_kl[t]
+    # 1b. Per-reservoir daily extraction cap V_daily_avail[r]
+    for r in range(r_count):
+        row = np.zeros(n_vars)
+        row[r * t_count : (r + 1) * t_count] = 1.0
+        rows.append(row)
+        lbs.append(-np.inf)
+        ubs.append(float(v_daily_avail[r]))
+
+    # 2. Demand saturation
     for t in range(t_count):
         row = np.zeros(n_vars)
         for r in range(r_count):
@@ -96,34 +178,47 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
         lbs.append(-np.inf)
         ubs.append(float(prob.max_demand_saturation * prob.demand_kl[t]))
 
-    # 3. Fleet limit: sum_{r,t} x[r, t] <= fleet_max_trips
-    rows.append(np.ones(n_vars))
+    # 3. Fleet limit
+    row_fleet = np.zeros(n_vars)
+    row_fleet[:n_x] = 1.0
+    rows.append(row_fleet)
     lbs.append(-np.inf)
     ubs.append(float(prob.fleet_max_trips))
 
-    # 4. Budget: sum_{r,t} trip_cost[r, t] * x[r, t] <= budget_inr
-    rows.append(trip_cost.reshape(-1))
+    # 4. Combined budget: sum(trip_cost * x) + 1e5 * sum(f_lakhs) <= budget_inr
+    row_budget = np.zeros(n_vars)
+    row_budget[:n_x] = trip_cost.reshape(-1)
+    row_budget[n_x:] = 1e5
+    rows.append(row_budget)
     lbs.append(-np.inf)
     ubs.append(float(prob.budget_inr))
 
     constraints = LinearConstraint(np.vstack(rows), lbs, ubs)
-    integrality = np.ones(n_vars, dtype=int)
+    integrality = np.concatenate([np.ones(n_x, dtype=int), np.zeros(t_count, dtype=int)])
 
-    res = milp(c=c, integrality=integrality, bounds=(np.zeros(n_vars), ub), constraints=constraints)
-    x = np.rint(res.x).reshape(r_count, t_count) if res.x is not None else np.zeros((r_count, t_count))
+    res = milp(c=c, integrality=integrality, bounds=(lb, ub), constraints=constraints)
+    if res.x is not None:
+        x = np.rint(res.x[:n_x]).reshape(r_count, t_count)
+        f_lakhs = np.maximum(res.x[n_x:], 0.0)
+    else:
+        x = np.zeros((r_count, t_count))
+        f_lakhs = np.zeros(t_count)
 
-    total_trips = float(x.sum())
-    total_cost = float((x * trip_cost).sum())
-    weighted_score = float((x * weights[None, :]).sum())
+    trip_cost_total = float((x * trip_cost).sum())
+    fodder_cost_inr = float(f_lakhs.sum() * 1e5)
+    weighted_score = float((x * x_weights[None, :]).sum() + (f_lakhs * f_weights).sum())
 
     return {
         "status": res.status,
         "success": bool(res.success),
         "provenance": prob.provenance,
         "x_trips": x,
-        "total_trips": total_trips,
-        "total_cost_inr": total_cost,
+        "f_fodder_lakhs": f_lakhs,
+        "total_trips": float(x.sum()),
+        "total_fodder_lakhs": float(f_lakhs.sum()),
+        "total_cost_inr": trip_cost_total + fodder_cost_inr,
         "weighted_score": weighted_score,
+        "v_daily_avail_kl_used": v_daily_avail,
         "gated_out_talukas": [
             tid for tid, ok in zip(prob.taluka_ids, eligible_mask) if ok == 0.0
         ],
@@ -131,7 +226,7 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
 
 
 def solve_naive_greedy_baseline(prob: DispatchProblem) -> dict[str, Any]:
-    """Greedy baseline: rank (r, t) by highest risk/cost ratio without drought-risk gate."""
+    """Greedy baseline: rank (r, t) by risk/cost ratio without drought-risk gate."""
     r_count = len(prob.reservoir_ids)
     t_count = len(prob.taluka_ids)
     x = np.zeros((r_count, t_count), dtype=float)
@@ -139,6 +234,7 @@ def solve_naive_greedy_baseline(prob: DispatchProblem) -> dict[str, Any]:
     trip_cost = 2.0 * prob.road_dist_km * prob.fuel_rate_inr_per_km
     risk = prob.p_sev_synthetic + prob.p_mod_synthetic
     weights = 1.0 + 2.0 * prob.p_sev_synthetic + 1.0 * prob.p_mod_synthetic
+    v_daily_avail = prob.resolved_v_daily_avail_kl()
 
     candidates = []
     for r in range(r_count):
@@ -147,7 +243,7 @@ def solve_naive_greedy_baseline(prob: DispatchProblem) -> dict[str, Any]:
             candidates.append((float(risk[t]) / denom, r, t))
     candidates.sort(reverse=True)
 
-    rem_res = prob.reservoir_cap_kl.astype(float).copy()
+    rem_res = np.minimum(prob.reservoir_cap_kl.astype(float), v_daily_avail).copy()
     rem_dem = (prob.max_demand_saturation * prob.demand_kl).astype(float).copy()
     rem_fleet = float(prob.fleet_max_trips)
     rem_budget = float(prob.budget_inr)
@@ -170,9 +266,33 @@ def solve_naive_greedy_baseline(prob: DispatchProblem) -> dict[str, Any]:
         "success": True,
         "provenance": prob.provenance,
         "x_trips": x,
+        "f_fodder_lakhs": np.zeros(t_count),
         "total_trips": float(x.sum()),
         "total_cost_inr": float((x * trip_cost).sum()),
         "weighted_score": float((x * weights[None, :]).sum()),
+    }
+
+
+def verify_hard_constraints(prob: DispatchProblem, sol: dict[str, Any]) -> dict[str, bool]:
+    x = sol["x_trips"]
+    f_lakhs = sol.get("f_fodder_lakhs", np.zeros(len(prob.taluka_ids)))
+    trip_cost = 2.0 * prob.road_dist_km * prob.fuel_rate_inr_per_km
+    ineligible_cols = np.where(prob.p_mod_synthetic < prob.drought_risk_gate)[0]
+    v_daily_avail = prob.resolved_v_daily_avail_kl()
+    f_max_lakhs = prob.resolved_fodder_max_lakhs()
+
+    return {
+        "fleet_limit_ok": bool(x.sum() <= prob.fleet_max_trips + 1e-6),
+        "reservoir_cap_ok": bool(np.all(x.sum(axis=1) <= prob.reservoir_cap_kl + 1e-6)),
+        "v_daily_avail_ok": bool(np.all(x.sum(axis=1) <= v_daily_avail + 1e-6)),
+        "fodder_cap_ok": bool(np.all(f_lakhs <= f_max_lakhs + 1e-6)),
+        "budget_ok": bool((x * trip_cost).sum() + f_lakhs.sum() * 1e5 <= prob.budget_inr + 1e-6),
+        "demand_saturation_ok": bool(
+            np.all(x.sum(axis=0) <= prob.max_demand_saturation * prob.demand_kl + 1e-6)
+        ),
+        "drought_gate_ok": bool(
+            len(ineligible_cols) == 0 or np.all(x[:, ineligible_cols] == 0.0)
+        ),
     }
 
 
@@ -192,27 +312,42 @@ def verified_gain_pct(
         return None
     return 100.0 * (float(milp_sol["weighted_score"]) - base) / base
 
-def verify_hard_constraints(prob: DispatchProblem, sol: dict[str, Any]) -> dict[str, bool]:
-    x = sol["x_trips"]
-    trip_cost = 2.0 * prob.road_dist_km * prob.fuel_rate_inr_per_km
-    risk = prob.p_sev_synthetic + prob.p_mod_synthetic
-    ineligible_cols = np.where(risk < prob.drought_risk_gate)[0]
 
-    return {
-        "fleet_limit_ok": bool(x.sum() <= prob.fleet_max_trips + 1e-6),
-        "reservoir_cap_ok": bool(np.all(x.sum(axis=1) <= prob.reservoir_cap_kl + 1e-6)),
-        "budget_ok": bool((x * trip_cost).sum() <= prob.budget_inr + 1e-6),
-        "demand_saturation_ok": bool(
-            np.all(x.sum(axis=0) <= prob.max_demand_saturation * prob.demand_kl + 1e-6)
-        ),
-        "drought_gate_ok": bool(
-            len(ineligible_cols) == 0 or np.all(x[:, ineligible_cols] == 0.0)
-        ),
+def _report_case(label: str, prob: DispatchProblem) -> dict[str, Any]:
+    milp_res = solve_relief_dispatch(prob)
+    greedy_res = solve_naive_greedy_baseline(prob)
+    checks = verify_hard_constraints(prob, milp_res)
+    v_avail = prob.resolved_v_daily_avail_kl()
+    res_sums = milp_res["x_trips"].sum(axis=1)
+    tal_sums = milp_res["x_trips"].sum(axis=0)
+    total_cost = milp_res["total_cost_inr"]
+    binding = {
+        "fleet": abs(milp_res["total_trips"] - prob.fleet_max_trips) <= 1e-6,
+        "budget": abs(total_cost - prob.budget_inr) <= 1e-2,
+        "reservoir_cap": [bool(abs(a - b) <= 1e-6) for a, b in zip(res_sums, prob.reservoir_cap_kl)],
+        "v_daily_avail": [bool(abs(a - b) <= 1e-6) for a, b in zip(res_sums, v_avail)],
+        "demand_sat": [
+            bool(abs(a - b) <= 1e-6)
+            for a, b in zip(tal_sums, prob.max_demand_saturation * prob.demand_kl)
+        ],
     }
+    gain = verified_gain_pct(milp_res, greedy_res, prob)
+    print(f"=== {label} ===")
+    print("checks:", checks)
+    print("binding:", binding)
+    print("dispatch_by_reservoir:", dict(zip(prob.reservoir_ids, res_sums.tolist())))
+    print("f_fodder_lakhs:", milp_res["f_fodder_lakhs"].tolist())
+    print("MILP score/cost/trips:", milp_res["weighted_score"], total_cost, milp_res["total_trips"])
+    print("Greedy score/cost/trips:", greedy_res["weighted_score"], greedy_res["total_cost_inr"], greedy_res["total_trips"])
+    print("verified_gain_pct:", gain)
+    return milp_res
 
 
 if __name__ == "__main__":
-    prob = DispatchProblem(
+    loaded_avail = load_reservoir_daily_avail_kl()
+    print("Loaded V_daily_avail_kl from JSON:", loaded_avail)
+
+    base_prob = DispatchProblem(
         reservoir_ids=["RES_JAY", "RES_YEL"],
         taluka_ids=["T1_HIGH", "T2_MED", "T3_LOW_GATED"],
         reservoir_cap_kl=np.array([3.0, 3.0]),
@@ -220,15 +355,28 @@ if __name__ == "__main__":
         road_dist_km=np.array([[20.0, 30.0, 10.0], [25.0, 35.0, 15.0]]),
         fuel_rate_inr_per_km=42.0,
         p_sev_synthetic=np.array([0.50, 0.20, 0.05]),
-        p_mod_synthetic=np.array([0.30, 0.15, 0.05]),
+        p_mod_synthetic=np.array([0.40, 0.36, 0.05]),
         fleet_max_trips=4,
-        budget_inr=5000.0,
-        drought_risk_gate=0.25,
+        budget_inr=500000.0,
+        drought_risk_gate=0.35,
+        v_daily_avail_kl=np.array([3.0, 3.0]),
     )
-    milp_res = solve_relief_dispatch(prob)
-    greedy_res = solve_naive_greedy_baseline(prob)
-    checks = verify_hard_constraints(prob, milp_res)
-    print("MILP checks:", checks)
-    print("MILP trips / cost / score:", milp_res["total_trips"], milp_res["total_cost_inr"], milp_res["weighted_score"])
-    print("Greedy trips / cost / score:", greedy_res["total_trips"], greedy_res["total_cost_inr"], greedy_res["weighted_score"])
-    print(f"verified_gain_pct: {verified_gain_pct(milp_res, greedy_res):.2f}%")
+    base_res = _report_case("3-Taluka Baseline", base_prob)
+
+    # Stress test: throttle RES_JAY daily extraction cap down to 1.0 kL/day
+    stressed_prob = DispatchProblem(
+        reservoir_ids=base_prob.reservoir_ids,
+        taluka_ids=base_prob.taluka_ids,
+        reservoir_cap_kl=base_prob.reservoir_cap_kl,
+        demand_kl=base_prob.demand_kl,
+        road_dist_km=base_prob.road_dist_km,
+        fuel_rate_inr_per_km=base_prob.fuel_rate_inr_per_km,
+        p_sev_synthetic=base_prob.p_sev_synthetic,
+        p_mod_synthetic=base_prob.p_mod_synthetic,
+        fleet_max_trips=base_prob.fleet_max_trips,
+        budget_inr=base_prob.budget_inr,
+        drought_risk_gate=base_prob.drought_risk_gate,
+        v_daily_avail_kl=np.array([1.0, 3.0]),
+    )
+    stress_res = _report_case("Stress: RES_JAY V_daily_avail=1.0", stressed_prob)
+    assert stress_res["x_trips"][0].sum() <= base_res["x_trips"][0].sum()
