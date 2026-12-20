@@ -1,0 +1,78 @@
+# _meta: Population/cropland are placeholder estimates pending Arnab's WorldPop/WorldCover exports — DO NOT use in final benchmark numbers for the pitch.
+taluka_id,district_name,taluka_name,legacy_or_alt_name,hq_lat,hq_lon,rural_population_STANDIN,rainfed_cropland_km2_STANDIN
+MH_CSN_01,Chhatrapati Sambhajinagar,Chhatrapati Sambhajinagar,Aurangabad,19.8762,75.3433,157250,119.0
+MH_CSN_02,Chhatrapati Sambhajinagar,Gangapur,,19.701,75.007,196100,148.4
+MH_CSN_03,Chhatrapati Sambhajinagar,Kannad,,20.266,75.133,173900,131.6
+MH_CSN_04,Chhatrapati Sambhajinagar,Khuldabad,Khultabad,20.053,75.184,212750,161.0
+MH_CSN_05,Chhatrapati Sambhajinagar,Paithan,,19.483,75.383,190550,144.2
+MH_CSN_06,Chhatrapati Sambhajinagar,Phulambri,Fulambri,20.083,75.417,168350,127.4
+MH_CSN_07,Chhatrapati Sambhajinagar,Sillod,,20.3,75.65,207200,156.8
+MH_CSN_08,Chhatrapati Sambhajinagar,Soegaon,Soyagaon,20.633,75.583,185000,140.0
+MH_CSN_09,Chhatrapati Sambhajinagar,Vaijapur,,19.9252,74.7297,162800,123.2
+MH_JLN_01,Jalna,Ambad,,19.617,75.783,179850,168.9
+MH_JLN_02,Jalna,Badnapur,,19.867,75.717,160050,150.3
+MH_JLN_03,Jalna,Bhokardan,,20.253,75.769,140250,131.8
+MH_JLN_04,Jalna,Ghansawangi,,19.517,76.0,174900,164.3
+MH_JLN_05,Jalna,Jafrabad,Jaffrabad,20.2,76.017,155100,145.7
+MH_JLN_06,Jalna,Jalna,,19.8347,75.8816,189750,178.2
+MH_JLN_07,Jalna,Mantha,,19.75,76.333,169950,159.7
+MH_JLN_08,Jalna,Partur,,19.5879,76.2121,150150,141.0
+MH_PBN_01,Parbhani,Gangakhed,,18.967,76.633,168000,162.4
+MH_PBN_02,Parbhani,Jintur,,19.617,76.7,150000,145.0
+MH_PBN_03,Parbhani,Manwath,Manwat,19.3,76.5,132000,127.6
+MH_PBN_04,Parbhani,Palam,,19.017,76.767,163500,158.0
+MH_PBN_05,Parbhani,Parbhani,,19.2644,76.7758,145500,140.7
+MH_PBN_06,Parbhani,Pathri,Pathari,19.25,76.45,127500,123.2
+MH_PBN_07,Parbhani,Purna,,19.183,77.033,159000,153.7
+MH_PBN_08,Parbhani,Sailu,Selu,19.45,76.45,141000,136.3
+MH_PBN_09,Parbhani,Sonpeth,,18.967,76.483,172500,166.8
+MH_HGL_01,Hingoli,Aundha Nagnath,,19.517,77.05,159650,139.1
+MH_HGL_02,Hingoli,Basmath,Basmat,19.317,77.15,141050,122.8
+MH_HGL_03,Hingoli,Hingoli,,19.717,77.15,173600,151.2
+MH_HGL_04,Hingoli,Kalamnuri,,19.667,77.333,155000,135.0
+MH_HGL_05,Hingoli,Sengaon,,19.767,76.85,136400,118.8
+MH_BED_01,Beed,Ambajogai,Ambejogai,18.7515,76.3676,174400,179.8
+MH_BED_02,Beed,Ashti,Aashti,18.817,75.167,155200,160.0
+MH_BED_03,Beed,Beed,Bid,18.9891,75.7601,136000,140.2
+MH_BED_04,Beed,Dharur,,18.817,76.117,169600,174.9
+MH_BED_05,Beed,Georai,Gevrai,19.267,75.75,150400,155.1
+MH_BED_06,Beed,Kaij,Kej,18.717,76.083,184000,189.7
+MH_BED_07,Beed,Majalgaon,,19.1647,76.2045,164800,170.0
+MH_BED_08,Beed,Parli,Parli Vaijnath,18.847,76.533,145600,150.1
+MH_BED_09,Beed,Patoda,,18.767,75.467,179200,184.8
+MH_BED_10,Beed,Shirur Kasar,Shirur (Kasar),19.017,75.417,160000,165.0
+MH_BED_11,Beed,Wadwani,Wadvani,18.8,75.95,140800,145.2
+MH_NND_01,Nanded,Ardhapur,,19.267,77.217,158050,163.5
+MH_NND_02,Nanded,Bhokar,,19.233,77.667,140650,145.5
+MH_NND_03,Nanded,Biloli,,18.767,77.75,123250,127.5
+MH_NND_04,Nanded,Deglur,Degloor,18.55,77.583,153700,159.0
+MH_NND_05,Nanded,Dharmabad,,18.883,77.85,136300,141.0
+MH_NND_06,Nanded,Hadgaon,,19.567,77.667,166750,172.5
+MH_NND_07,Nanded,Himayatnagar,,19.65,77.967,149350,154.5
+MH_NND_08,Nanded,Kandhar,,18.867,77.2,131950,136.5
+MH_NND_09,Nanded,Kinwat,,19.633,78.2,162400,168.0
+MH_NND_10,Nanded,Loha,,18.967,77.117,145000,150.0
+MH_NND_11,Nanded,Mahur,Mahoor,19.833,77.967,127600,132.0
+MH_NND_12,Nanded,Mudkhed,,19.167,77.517,158050,163.5
+MH_NND_13,Nanded,Mukhed,,18.717,77.367,140650,145.5
+MH_NND_14,Nanded,Naigaon,Naigaon (Khairgaon),18.867,77.55,123250,127.5
+MH_NND_15,Nanded,Nanded,,19.1383,77.321,153700,159.0
+MH_NND_16,Nanded,Umri,,19.033,77.667,136300,141.0
+MH_LTR_01,Latur,Ahmadpur,Ahmedpur,18.7,76.933,172500,161.0
+MH_LTR_02,Latur,Ausa,,18.25,76.5,154500,144.2
+MH_LTR_03,Latur,Chakur,,18.617,76.817,136500,127.4
+MH_LTR_04,Latur,Deoni,,18.267,77.083,168000,156.8
+MH_LTR_05,Latur,Jalkot,,18.567,77.317,150000,140.0
+MH_LTR_06,Latur,Latur,,18.4088,76.5604,132000,123.2
+MH_LTR_07,Latur,Nilanga,,18.117,76.75,163500,152.6
+MH_LTR_08,Latur,Renapur,,18.5,76.383,145500,135.8
+MH_LTR_09,Latur,Shirur Anantpal,Shirur-Anantpal,18.333,76.883,127500,119.0
+MH_LTR_10,Latur,Udgir,,18.393,77.114,159000,148.4
+MH_DSV_01,Dharashiv,Bhum,Bhoom,18.467,75.65,131600,141.0
+MH_DSV_02,Dharashiv,Dharashiv,Osmanabad,18.186,76.04,161000,172.5
+MH_DSV_03,Dharashiv,Kalamb,Kallam / Kallamb,18.583,76.0,144200,154.5
+MH_DSV_04,Dharashiv,Lohara,,17.95,76.367,127400,136.5
+MH_DSV_05,Dharashiv,Paranda,,18.267,75.467,156800,168.0
+MH_DSV_06,Dharashiv,Tuljapur,,18.008,76.068,140000,150.0
+MH_DSV_07,Dharashiv,Umarga,Omerga,17.833,76.617,123200,132.0
+MH_DSV_08,Dharashiv,Washi,,18.617,75.717,152600,163.5
