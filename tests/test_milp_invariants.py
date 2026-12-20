@@ -153,3 +153,42 @@ def test_sensitivity_shock_scales():
             assert "RES_YEL" in newly_capped
         else:
             assert "RES_YEL" not in newly_capped
+
+
+def test_milp_prioritizes_severity_over_raw_headcount():
+    """
+    MILP may protect fewer raw people than naive greedy when greedy's
+    nearest-reservoir pick happens to be a lower-severity Taluka --
+    this is correct behavior (MILP optimizes severity-weighted harm,
+    not raw headcount), not a regression. This test locks in that the
+    MILP's served population has a (weakly) higher average p_sev than
+    greedy's, which is the actual invariant that should hold.
+    """
+    reservoir_ids = ["RES_MAN", "RES_VIS"]
+    taluka_ids = ["T_HIGH_SEV_FAR", "T_LOW_SEV_NEAR"]
+    prob = m.DispatchProblem(
+        reservoir_ids=reservoir_ids,
+        taluka_ids=taluka_ids,
+        reservoir_cap_kl=np.array([1440.0, 1440.0]),
+        v_daily_avail_kl=np.array([1440.0, 1440.0]),
+        demand_kl=np.array([1440.0, 1440.0]),
+        road_dist_km=np.array([[50.0, 10.0], [55.0, 12.0]]),
+        fuel_rate_inr_per_km=42.0,
+        p_sev_synthetic=np.array([0.65, 0.40]),
+        p_mod_synthetic=np.array([0.70, 0.50]),
+        fleet_max_trips=120,
+        budget_inr=120_000_000.0,
+        drought_risk_gate=0.35,
+    )
+    milp_sol = m.solve_relief_dispatch(prob)
+    greedy_sol = m.solve_naive_greedy_baseline(prob)
+
+    milp_trips = milp_sol["x_trips"].sum(axis=0)
+    greedy_trips = greedy_sol["x_trips"].sum(axis=0)
+
+    assert greedy_trips.sum() > 0 and milp_trips.sum() > 0, "both solvers must dispatch something for this check to be meaningful"
+
+    milp_avg_sev = np.average(prob.p_sev_synthetic, weights=milp_trips)
+    greedy_avg_sev = np.average(prob.p_sev_synthetic, weights=greedy_trips)
+
+    assert milp_avg_sev >= greedy_avg_sev

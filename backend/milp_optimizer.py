@@ -433,6 +433,16 @@ def verified_gain_pct(
     return 100.0 * (float(milp_sol["weighted_score"]) - base) / base
 
 
+def verified_gain_pct_people(
+    milp_people_protected: float,
+    greedy_people_protected: float,
+) -> float | None:
+    """Return % gain in people protected, MILP vs greedy. None if greedy protected 0 (undefined ratio)."""
+    if greedy_people_protected is None or greedy_people_protected <= 0.0:
+        return None
+    return 100.0 * (milp_people_protected - greedy_people_protected) / greedy_people_protected
+
+
 def _report_case(label: str, prob: DispatchProblem) -> dict[str, Any]:
     milp_res = solve_relief_dispatch(prob)
     greedy_res = solve_naive_greedy_baseline(prob)

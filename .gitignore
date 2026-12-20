@@ -20,3 +20,4 @@ rust_core/kairos_physics/target/
 Thumbs.db
 .vscode/
 .idea/
+data/processed/sample_output_payload_SYNTHETIC.json
