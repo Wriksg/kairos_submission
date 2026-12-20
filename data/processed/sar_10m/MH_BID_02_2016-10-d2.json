@@ -1,0 +1,15 @@
+{
+  "taluka_id": "MH_BID_02",
+  "taluka_name": "Ashti",
+  "date_label": "2016-10-d2",
+  "year": 2016,
+  "month": 10,
+  "dekad": 2,
+  "scene_count": 4,
+  "bounds": {
+    "west": 74.81242399996768,
+    "south": 18.64899600016531,
+    "east": 75.3277440003854,
+    "north": 19.12979699963188
+  }
+}

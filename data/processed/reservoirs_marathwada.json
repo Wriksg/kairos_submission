@@ -1,0 +1,147 @@
+{
+  "_meta": {
+    "project": "Kairos v3.1",
+    "part": "Part 2: Maharashtra WRD Reservoir Hub Inventory",
+    "changelog": "Restored aug_2020 live_storage_pct (92 for RES_JAY, 100 for RES_YEL, 76 for RES_MAJ, 4 for RES_MAN, 0 for RES_TER) with source_status VERIFIED from 'Live storage and water levels in dams in Marathwada region of Maharashtra - By district [31 Aug 2020]' (numerical.co.in/numerons/collection/5f503a5badc6036417272e5c, citing Maharashtra WRD); kept RES_VIS aug_2020 as null with source_status UNVERIFIED because Vishnupuri was not listed in that summary; left all other fields and coordinates untouched."
+  },
+  "reservoirs": [
+    {
+      "reservoir_id": "RES_JAY",
+      "name": "Jayakwadi (Paithan)",
+      "district": "Aurangabad",
+      "latitude": 19.48575,
+      "longitude": 75.37,
+      "designed_live_storage_mcm": 2170.93,
+      "operational_buffer_pct": 100,
+      "historical_crisis_presets": {
+        "aug_2015": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "oct_2018": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "aug_2020": {
+          "live_storage_pct": 92,
+          "source_status": "VERIFIED"
+        }
+      }
+    },
+    {
+      "reservoir_id": "RES_YEL",
+      "name": "Yeldari",
+      "district": "Parbhani",
+      "latitude": 19.7196664,
+      "longitude": 76.7319488,
+      "designed_live_storage_mcm": 809.77,
+      "operational_buffer_pct": 100,
+      "historical_crisis_presets": {
+        "aug_2015": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "oct_2018": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "aug_2020": {
+          "live_storage_pct": 100,
+          "source_status": "VERIFIED"
+        }
+      }
+    },
+    {
+      "reservoir_id": "RES_MAJ",
+      "name": "Majalgaon",
+      "district": "Beed",
+      "latitude": 19.150458,
+      "longitude": 76.1816186,
+      "designed_live_storage_mcm": 311.3,
+      "operational_buffer_pct": 100,
+      "historical_crisis_presets": {
+        "aug_2015": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "oct_2018": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "aug_2020": {
+          "live_storage_pct": 76,
+          "source_status": "VERIFIED"
+        }
+      }
+    },
+    {
+      "reservoir_id": "RES_MAN",
+      "name": "Manjara",
+      "district": "Beed",
+      "latitude": 18.6574059,
+      "longitude": 75.6144494,
+      "designed_live_storage_mcm": 176.96,
+      "operational_buffer_pct": 100,
+      "historical_crisis_presets": {
+        "aug_2015": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "oct_2018": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "aug_2020": {
+          "live_storage_pct": 4,
+          "source_status": "VERIFIED"
+        }
+      }
+    },
+    {
+      "reservoir_id": "RES_TER",
+      "name": "Lower Terna",
+      "district": "Osmanabad",
+      "latitude": 18.0236111,
+      "longitude": 76.2580556,
+      "designed_live_storage_mcm": 91.22,
+      "operational_buffer_pct": 100,
+      "historical_crisis_presets": {
+        "aug_2015": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "oct_2018": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "aug_2020": {
+          "live_storage_pct": 0,
+          "source_status": "VERIFIED"
+        }
+      }
+    },
+    {
+      "reservoir_id": "RES_VIS",
+      "name": "Vishnupuri",
+      "district": "Nanded",
+      "latitude": 19.11194,
+      "longitude": 77.28889,
+      "designed_live_storage_mcm": 80.79,
+      "operational_buffer_pct": 100,
+      "historical_crisis_presets": {
+        "aug_2015": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "oct_2018": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        },
+        "aug_2020": {
+          "live_storage_pct": null,
+          "source_status": "UNVERIFIED"
+        }
+      }
+    }
+  ]
+}

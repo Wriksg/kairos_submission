@@ -1,0 +1,4 @@
+taluka_id,taluka_name,latitude,longitude
+FAKE_TAL_01,Fake North Atlantic Buoy,45.000000,-30.000000
+FAKE_TAL_02,Fake Svalbard Drift,78.223200,15.626700
+FAKE_TAL_03,Fake South Pacific Point,-25.000000,-130.000000

@@ -1,0 +1,16 @@
+taluka_id,taluka_name,label,status,scene_count
+MH_BID_02,Ashti,2016-10-d2,success,4
+MH_BID_02,Ashti,2018-10-d2,success,4
+MH_BID_02,Ashti,2023-07-d2,success,2
+MH_DHA_02,Dharashiv,2016-10-d2,success,2
+MH_DHA_02,Dharashiv,2018-10-d2,success,2
+MH_DHA_02,Dharashiv,2023-07-d2,success,2
+MH_DHA_05,Paranda,2016-10-d2,success,4
+MH_DHA_05,Paranda,2018-10-d2,success,4
+MH_DHA_05,Paranda,2023-07-d2,success,2
+MH_LAT_02,Ausa,2016-10-d2,success,2
+MH_LAT_02,Ausa,2018-10-d2,success,2
+MH_LAT_02,Ausa,2023-07-d2,success,2
+MH_LAT_06,Latur,2016-10-d2,success,1
+MH_LAT_06,Latur,2018-10-d2,success,1
+MH_LAT_06,Latur,2023-07-d2,success,4

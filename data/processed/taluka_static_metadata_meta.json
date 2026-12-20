@@ -1,0 +1,11 @@
+{
+  "_meta": {
+    "note": "Population/cropland are placeholder estimates pending Arnab's WorldPop/WorldCover exports \u2014 DO NOT use in final benchmark numbers for the pitch.",
+    "taluka_count": 76,
+    "standin_columns": [
+      "rural_population_STANDIN",
+      "rainfed_cropland_km2_STANDIN"
+    ],
+    "coordinate_status": "HQ towns (spot-checked; re-verify non-indexed rows before final freeze)"
+  }
+}
