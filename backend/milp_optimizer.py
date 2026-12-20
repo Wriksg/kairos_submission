@@ -187,6 +187,66 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
     v_daily_avail = prob.resolved_v_daily_avail_kl()
     demand_kl = prob.resolved_demand_kl()
 
+    r_count = len(prob.reservoir_ids)
+    t_count = len(prob.taluka_ids)
+
+    # Edge case 1: Zero-drought scenario -> short-circuit before invoking solver.
+    if not np.any(eligible_mask > 0.0):
+        return {
+            "status": "NO_EMERGENCY_DISPATCH_REQUIRED",
+            "x_trips": np.zeros((r_count, t_count), dtype=float),
+            "f_fodder_lakhs": np.zeros(t_count, dtype=float),
+            "total_tankers_dispatched": 0,
+            "total_trips": 0.0,
+            "routes": [],
+            "total_fodder_lakhs": 0.0,
+            "total_cost_inr": 0.0,
+            "weighted_score": 0.0,
+            "v_daily_avail_kl_used": v_daily_avail,
+            "reservoir_display_names": prob.display_labels_by_id(),
+            "gated_out_talukas": list(prob.taluka_ids),
+            "jaldoot_alert": False,
+        }
+
+    # Edge case 2: All reservoirs dry -> zero tanker dispatch, still allocate fodder within budget.
+    dry_eps = 1e-6
+    if np.all(np.asarray(v_daily_avail, dtype=float) <= dry_eps):
+        f_weights_dry = prob.w_crop * prob.p_mod_synthetic * cropland_standin * eligible_mask
+        f_dry = np.zeros(t_count, dtype=float)
+        rem_budget = float(prob.budget_inr)
+        if rem_budget > 0.0 and np.any(eligible_mask > 0.0):
+            order = np.argsort(-f_weights_dry)
+            for t in order:
+                if eligible_mask[t] <= 0.0 or f_weights_dry[t] <= 0.0:
+                    continue
+                cap_t = max(0.0, float(f_max_lakhs[t]))
+                affordable_t = max(0.0, rem_budget / 1e5)
+                alloc_t = min(cap_t, affordable_t)
+                f_dry[t] = alloc_t
+                rem_budget -= alloc_t * 1e5
+                if rem_budget <= 1e-9:
+                    break
+
+        fodder_cost_inr = float(f_dry.sum() * 1e5)
+        weighted_score = float(np.sum(f_weights_dry * f_dry))
+        return {
+            "status": "RESERVOIR_DEPLETED_FALLBACK",
+            "x_trips": np.zeros((r_count, t_count), dtype=float),
+            "f_fodder_lakhs": f_dry,
+            "total_tankers_dispatched": 0,
+            "total_trips": 0.0,
+            "routes": [],
+            "total_fodder_lakhs": float(f_dry.sum()),
+            "total_cost_inr": fodder_cost_inr,
+            "weighted_score": weighted_score,
+            "v_daily_avail_kl_used": v_daily_avail,
+            "reservoir_display_names": prob.display_labels_by_id(),
+            "gated_out_talukas": [
+                tid for tid, ok in zip(prob.taluka_ids, eligible_mask) if ok == 0.0
+            ],
+            "jaldoot_alert": True,
+        }
+
     # Objective: maximize sum(x_weights[t]*x[r,t]) + sum(w_crop*p_mod[t]*cropland[t]*f[t])
     f_weights = prob.w_crop * prob.p_mod_synthetic * cropland_standin * eligible_mask
     c = np.concatenate([np.tile(-x_weights, r_count), -f_weights])
@@ -436,3 +496,68 @@ if __name__ == "__main__":
     )
     stress_res = _report_case("Stress: RES_JAY V_daily_avail=1.0", stressed_prob)
     assert stress_res["x_trips"][0].sum() <= base_res["x_trips"][0].sum()
+
+
+def _reservoir_binding_flags(
+    prob: DispatchProblem,
+    sol: dict[str, Any],
+    tol: float = 1e-6,
+) -> dict[str, bool]:
+    tanker_kl = float(getattr(prob, "tanker_volume_kl", 12.0))
+    v_avail = np.asarray(prob.resolved_v_daily_avail_kl(), dtype=float)
+    used_kl = tanker_kl * np.asarray(sol["x_trips"], dtype=float).sum(axis=1)
+    return {
+        rid: bool(abs(used_kl[i] - v_avail[i]) <= tol and v_avail[i] > tol)
+        for i, rid in enumerate(prob.reservoir_ids)
+    }
+
+
+def solve_with_sensitivity(
+    baseline_prob: DispatchProblem,
+    shocked_prob: DispatchProblem,
+) -> dict[str, Any]:
+    """Run baseline and shocked DispatchProblems through solve_relief_dispatch and diff."""
+    base_sol = solve_relief_dispatch(baseline_prob)
+    shock_sol = solve_relief_dispatch(shocked_prob)
+
+    base_trips = float(base_sol.get("total_trips", np.asarray(base_sol["x_trips"]).sum()))
+    shock_trips = float(shock_sol.get("total_trips", np.asarray(shock_sol["x_trips"]).sum()))
+
+    base_bind = _reservoir_binding_flags(baseline_prob, base_sol)
+    shock_bind = _reservoir_binding_flags(shocked_prob, shock_sol)
+    newly_capped = [
+        rid for rid in baseline_prob.reservoir_ids
+        if (not base_bind.get(rid, False)) and shock_bind.get(rid, False)
+    ]
+
+    base_x = np.asarray(base_sol["x_trips"], dtype=float)
+    shock_x = np.asarray(shock_sol["x_trips"], dtype=float)
+    route_shifts = []
+    for r, rid in enumerate(baseline_prob.reservoir_ids):
+        for t, tid in enumerate(baseline_prob.taluka_ids):
+            diff = float(shock_x[r, t] - base_x[r, t])
+            if abs(diff) > 1e-9:
+                route_shifts.append({
+                    "reservoir_id": rid,
+                    "taluka_id": tid,
+                    "baseline_trips": float(base_x[r, t]),
+                    "shocked_trips": float(shock_x[r, t]),
+                    "delta_trips": diff,
+                })
+
+    return {
+        "provenance": "SYNTHETIC_SENSITIVITY_DELTA",
+        "baseline": base_sol,
+        "shocked": shock_sol,
+        "delta": {
+            "additional_tankers_needed": shock_trips - base_trips,
+            "baseline_total_trips": base_trips,
+            "shocked_total_trips": shock_trips,
+            "baseline_v_daily_avail_binding": base_bind,
+            "shocked_v_daily_avail_binding": shock_bind,
+            "newly_capped_reservoirs": newly_capped,
+            "baseline_constraints_ok": verify_hard_constraints(baseline_prob, base_sol),
+            "shocked_constraints_ok": verify_hard_constraints(shocked_prob, shock_sol),
+            "route_shifts": route_shifts,
+        },
+    }
