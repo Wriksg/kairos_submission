@@ -11,17 +11,14 @@ rust_core/kairos_physics/target/
 *.so
 *.dll
 *.dylib
-
 # Generated datasets (reproducible via ml/00_generate_synthetic_raw.py + ml/02_build_features.py)
 *.parquet
-
 # OS / editor files
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
 data/processed/sample_output_payload_SYNTHETIC.json
-
 # Geospatial branch ignores (merged from geospatial-engineer-part2-4)
 venv/
 .env
@@ -42,3 +39,4 @@ data/processed/era5_dekadal_combined.csv
 data/processed/modis_ndvi_combined.csv
 data/processed/sentinel1_sar_combined.csv
 drive-download-20261219T182143Z-1-001.zip
+*.pyc
