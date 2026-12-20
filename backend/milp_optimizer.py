@@ -28,27 +28,61 @@ def derive_demand_kl_standin(
     return (stressed_pop * float(lpcd_standin)) / 1000.0
 
 
-def load_reservoir_daily_avail_kl(
+_NAME_TO_RESERVOIR_ID: dict[str, str] = {
+    "jayakwadi (paithan)": "RES_JAY",
+    "jayakwadi": "RES_JAY",
+    "yeldari": "RES_YEL",
+    "majalgaon": "RES_MAJ",
+    "manjara": "RES_MAN",
+    "lower terna": "RES_TER",
+    "vishnupuri": "RES_VIS",
+}
+
+
+def _resolve_reservoir_id(rec: dict[str, Any], idx: int) -> str:
+    explicit_id = rec.get("reservoir_id") or rec.get("code") or rec.get("id")
+    if explicit_id:
+        return str(explicit_id)
+    name = str(rec.get("name") or "").strip()
+    mapped = _NAME_TO_RESERVOIR_ID.get(name.lower())
+    return mapped if mapped else f"RES_{idx}"
+
+
+def load_reservoir_catalog(
     reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
     allocation_fraction: float = 0.05,
-) -> dict[str, float]:
-    """Pull 5% of designed_live_storage_mcm from reservoirs_marathwada.json (converted to kL/day)."""
+) -> tuple[dict[str, float], dict[str, str]]:
+    """Return (v_daily_avail_kl_by_id, display_names_by_id) keyed by reservoir_id."""
     path = Path(reservoirs_path)
     if not path.exists():
-        return {}
+        return {}, {}
     payload = json.loads(path.read_text(encoding="utf-8"))
     records = payload.get("reservoirs", payload) if isinstance(payload, dict) else payload
-    out: dict[str, float] = {}
+    avail_by_id: dict[str, float] = {}
+    names_by_id: dict[str, str] = {}
     if isinstance(records, list):
         for idx, rec in enumerate(records):
             if not isinstance(rec, dict):
                 continue
-            key = str(rec.get("id") or rec.get("code") or rec.get("name") or f"RES_{idx}")
+            rid = _resolve_reservoir_id(rec, idx)
+            display_name = str(rec.get("name") or rid)
+            names_by_id[rid] = display_name
             live_mcm = rec.get("designed_live_storage_mcm")
             if live_mcm is not None:
-                # 1 MCM = 1e6 m^3 = 1e6 kL; liters/day = kL/day * 1000
-                out[key] = float(live_mcm) * float(allocation_fraction) * 1e6
-    return out
+                avail_by_id[rid] = float(live_mcm) * float(allocation_fraction) * 1e6
+    return avail_by_id, names_by_id
+
+
+def load_reservoir_daily_avail_kl(
+    reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
+    allocation_fraction: float = 0.05,
+) -> dict[str, float]:
+    """Pull 5% of designed_live_storage_mcm keyed by reservoir_id (kL/day)."""
+    avail_by_id, _ = load_reservoir_catalog(
+        reservoirs_path=reservoirs_path,
+        allocation_fraction=allocation_fraction,
+    )
+    return avail_by_id
 
 
 @dataclass(frozen=True)
@@ -81,12 +115,16 @@ class DispatchProblem:
     def resolved_v_daily_avail_kl(self) -> np.ndarray:
         if self.v_daily_avail_kl is not None:
             return np.asarray(self.v_daily_avail_kl, dtype=float)
-        loaded = load_reservoir_daily_avail_kl()
+        loaded_by_id, _ = load_reservoir_catalog()
         vals = [
-            float(loaded.get(rid, self.reservoir_cap_kl[i]))
+            float(loaded_by_id.get(rid, self.reservoir_cap_kl[i]))
             for i, rid in enumerate(self.reservoir_ids)
         ]
         return np.asarray(vals, dtype=float)
+
+    def display_labels_by_id(self) -> dict[str, str]:
+        _, names_by_id = load_reservoir_catalog()
+        return {rid: names_by_id.get(rid, rid) for rid in self.reservoir_ids}
 
     def resolved_cropland_standin(self) -> np.ndarray:
         if self.rainfed_cropland_km2_standin is not None:
@@ -219,6 +257,7 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
         "total_cost_inr": trip_cost_total + fodder_cost_inr,
         "weighted_score": weighted_score,
         "v_daily_avail_kl_used": v_daily_avail,
+        "reservoir_display_names": prob.display_labels_by_id(),
         "gated_out_talukas": [
             tid for tid, ok in zip(prob.taluka_ids, eligible_mask) if ok == 0.0
         ],
