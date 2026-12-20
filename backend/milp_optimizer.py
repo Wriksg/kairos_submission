@@ -551,6 +551,7 @@ def solve_with_sensitivity(
         "shocked": shock_sol,
         "delta": {
             "additional_tankers_needed": shock_trips - base_trips,
+            "supply_capped_trip_loss": max(0.0, base_trips - shock_trips),
             "baseline_total_trips": base_trips,
             "shocked_total_trips": shock_trips,
             "baseline_v_daily_avail_binding": base_bind,
