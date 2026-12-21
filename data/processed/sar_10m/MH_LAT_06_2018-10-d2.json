@@ -1,0 +1,15 @@
+{
+  "taluka_id": "MH_LAT_06",
+  "taluka_name": "Latur",
+  "date_label": "2018-10-d2",
+  "year": 2018,
+  "month": 10,
+  "dekad": 2,
+  "scene_count": 1,
+  "bounds": {
+    "west": 76.20034000019092,
+    "south": 18.279782999785652,
+    "east": 76.75227400014506,
+    "north": 18.57527199980302
+  }
+}
