@@ -1,0 +1,293 @@
+from pathlib import Path
+import json
+import time
+import numpy as np
+import pandas as pd
+import xgboost as xgb
+from scipy.stats import norm as _sp_norm
+
+try:
+    import kairos_physics as _kp
+    USING_RUST_BACKEND = True
+except ImportError:
+    _kp = None
+    USING_RUST_BACKEND = False
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CLIP_Z = 3.719016
+
+HORIZON_LIMITATION_NOTES = {
+    "flash_20d": (
+        "flash_20d forecast reflects persistent soil-moisture memory from the unshocked "
+        "historical record (sma_lag1/2/3 and sma_slope_3d dominate attribution). "
+        "Sensitivity sweeps on Taluka_0 (2023 dekad 36) showed essentially zero response "
+        "to single-dekad shock features: vpd_z_t [-3,+3] moved q50 by 0.000155 (0.04% of "
+        "the ~0.40 prediction span) and spei_1m [-3,+3] by 0.001584 (0.40%). "
+        "Treat the raw Monte Carlo soil-water rollout as the primary shock-responsive output "
+        "for short-horizon scenarios."
+    ),
+    "seasonal_1m": (
+        "Single-dekad shock influence on seasonal_1m flows primarily through spei_1m "
+        "(sensitivity sweep [-2.06,+1.98] moved q50 by 0.8521, or 34.05% of the 2017-2023 "
+        "p05-p95 span of 2.5027), NOT through soil-moisture/heat features: sma_t (0.23%), "
+        "sm_deficit_x_vpd (0.13%), and vpd_z_t (0.27%) are near-flat on Taluka_0. "
+        "Known wiring caveat: _prepare_snapshot currently caches spei_1m_vec using "
+        "D=0.0 rather than shocked (P'-PET'); dynamic shocked spei_1m propagation is "
+        "required before interpreting shock deltas on this horizon."
+    ),
+    "seasonal_3m": (
+        "seasonal_3m shows weak-to-moderate relative sensitivity to spei_1m (10.48% of "
+        "span, 0.0043 absolute) and sma_t (29.61% of span, 0.0120 absolute, non-monotonic "
+        "at sma_t=0.10), while sm_deficit_x_vpd (0.00%) and vpd_z_t (0.96%) are flat. "
+        "Note that its entire 2017-2023 q50 p05-p95 prediction span is compressed to "
+        "0.0406 ([-0.0321, +0.0085]), so absolute shock deltas remain very small. "
+        "Known wiring caveat: _prepare_snapshot currently caches spei_1m_vec using "
+        "D=0.0 rather than shocked (P'-PET')."
+    ),
+}
+
+
+def _rollout_soil_water_mc_numpy(
+    rain_mm, tmean_c, td_c, pet_mm, sm_rz,
+    rain_delta_pct, temp_delta_c, n_ensemble,
+):
+    """Vectorized pure-Python/NumPy fallback matching water_balance.rs equations."""
+    rng = np.random.default_rng()
+    n = rain_mm.shape[0]
+    p_shock = rain_mm[:, None] * (1.0 + rain_delta_pct / 100.0) + rng.normal(0.0, 0.1, size=(n, n_ensemble))
+    t_shock = tmean_c[:, None] + temp_delta_c + rng.normal(0.0, 0.2, size=(n, n_ensemble))
+
+    es = 0.6108 * np.exp((17.27 * t_shock) / (t_shock + 237.3))
+    ea = 0.6108 * np.exp((17.27 * td_c[:, None]) / (td_c[:, None] + 237.3))
+    vpd = np.maximum(0.0, es - ea)
+
+    s_now = sm_rz[:, None] * 280.0
+    s_min, s_max = 28.0, 126.0
+    aet = pet_mm[:, None] * np.clip((s_now - s_min) / (s_max - s_min), 0.0, 1.0)
+    s_next = np.clip(s_now + p_shock - aet, s_min, s_max) / 280.0
+
+    sm_sorted = np.sort(s_next, axis=1)
+    vpd_sorted = np.sort(vpd, axis=1)
+    return np.column_stack([
+        sm_sorted[:, n_ensemble // 2],
+        sm_sorted[:, n_ensemble // 20],
+        sm_sorted[:, (n_ensemble * 19) // 20],
+        vpd_sorted[:, n_ensemble // 2],
+    ])
+
+
+def _compute_spei_scalar(x, alpha, beta, gamma_loc):
+    if USING_RUST_BACKEND:
+        return _kp.compute_spei(float(x), float(alpha), float(beta), float(gamma_loc))
+    if x <= gamma_loc:
+        return float(_sp_norm.ppf(1e-4))
+    f = 1.0 / (1.0 + (alpha / (x - gamma_loc)) ** beta)
+    f = 1e-4 if np.isnan(f) else float(np.clip(f, 1e-4, 1.0 - 1e-4))
+    return float(_sp_norm.ppf(f))
+
+
+class KairosWorldModel:
+    def __init__(
+        self,
+        raw_path=None,
+        feature_path=None,
+        climatology_path=None,
+        artifacts_dir=None,
+        default_base_year=2023,
+    ):
+        self.using_rust_backend = USING_RUST_BACKEND
+        self.raw_path = Path(raw_path) if raw_path else REPO_ROOT / "kairos_raw_dekadal.parquet"
+        self.feature_path = Path(feature_path) if feature_path else REPO_ROOT / "data" / "processed" / "kairos_features_2002_2024.parquet"
+        self.climatology_path = Path(climatology_path) if climatology_path else REPO_ROOT / "ml" / "artifacts" / "climatology_params_1981_2013.json"
+        self.artifacts_dir = Path(artifacts_dir) if artifacts_dir else REPO_ROOT / "ml" / "artifacts"
+
+        self.raw_df = pd.read_parquet(self.raw_path)
+        self.feature_df = pd.read_parquet(self.feature_path)
+        with open(self.climatology_path, "r", encoding="utf-8") as f:
+            self.climatology = json.load(f)
+
+        self.models = {}
+        self._load_models()
+
+        all_cols = self.feature_df.columns.tolist()
+        drop_keys = ["taluka_id", "year", "dekad_of_year", "target_flash", "target_seasonal_1m", "target_seasonal"]
+        self.flash_feature_cols = [c for c in all_cols if c not in drop_keys + ["sma_t", "sm_deficit_x_vpd"]]
+        self.seasonal_feature_cols = [c for c in all_cols if c not in drop_keys]
+
+        self._flash_booster_q50 = self.models["flash_20d"][0.50].get_booster()
+        self._s1m_booster_q50 = self.models["seasonal_1m"][0.50].get_booster() if "seasonal_1m" in self.models else None
+        self._s3m_booster_q50 = self.models["seasonal_3m"][0.50].get_booster() if "seasonal_3m" in self.models else None
+
+        expected_flash = list(self._flash_booster_q50.feature_names or [])
+        if expected_flash and expected_flash != self.flash_feature_cols:
+            raise ValueError(f"flash_20d feature mismatch: expected={expected_flash}, got={self.flash_feature_cols}")
+        if self._s1m_booster_q50 is not None:
+            expected_s1m = list(self._s1m_booster_q50.feature_names or [])
+            if expected_s1m and expected_s1m != self.seasonal_feature_cols:
+                raise ValueError(f"seasonal_1m feature mismatch: expected={expected_s1m}, got={self.seasonal_feature_cols}")
+
+        self._idx_vpd_z_t = self.flash_feature_cols.index("vpd_z_t")
+        self._idx_spei_1m = self.flash_feature_cols.index("spei_1m")
+
+        self._sidx_sma_t = self.seasonal_feature_cols.index("sma_t")
+        self._sidx_sm_def = self.seasonal_feature_cols.index("sm_deficit_x_vpd")
+        self._sidx_vpd_z_t = self.seasonal_feature_cols.index("vpd_z_t")
+        self._sidx_spei_1m = self.seasonal_feature_cols.index("spei_1m")
+
+        self._snapshot_cache = {}
+        self._prepare_snapshot(default_base_year)
+
+    def _load_models(self):
+        for horizon in ["flash_20d", "seasonal_1m", "seasonal_3m"]:
+            horizon_dir = self.artifacts_dir / horizon
+            if not horizon_dir.exists():
+                continue
+            self.models[horizon] = {}
+            for q in [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]:
+                model_file = horizon_dir / f"xgb_q{int(q*100):02d}.ubj"
+                if model_file.exists():
+                    m = xgb.XGBRegressor()
+                    m.load_model(str(model_file))
+                    self.models[horizon][q] = m
+
+    def _prepare_snapshot(self, base_year):
+        if base_year in self._snapshot_cache:
+            return self._snapshot_cache[base_year]
+
+        current_raw = self.raw_df[self.raw_df["year"] == base_year].groupby("taluka_id").last().reset_index()
+        current_features = self.feature_df[self.feature_df["year"] == base_year].groupby("taluka_id").last().reset_index()
+        current_raw = current_raw.set_index("taluka_id").reindex(current_features["taluka_id"]).reset_index()
+
+        n = len(current_features)
+        vpd_mu = np.zeros(n, dtype=np.float64)
+        vpd_sigma = np.ones(n, dtype=np.float64)
+        spei_1m_vec = np.zeros(n, dtype=np.float32)
+
+        tids = current_features["taluka_id"].tolist()
+        dekads = current_features["dekad_of_year"].astype(int).tolist()
+        for i, (tid, d) in enumerate(zip(tids, dekads)):
+            stats = self.climatology[tid]["stats"].get(f"d{d}", {"vpd_mu": 0.0, "vpd_sigma": 1.0})
+            vpd_mu[i] = float(stats.get("vpd_mu", 0.0))
+            sig = float(stats.get("vpd_sigma", 1.0))
+            vpd_sigma[i] = sig if sig != 0.0 else 1.0
+
+            dkey = f"d{d}_1m"
+            fb = self.climatology[tid].get("spei_fallback", {}).get(dkey)
+            if fb is not None:
+                spei_1m_vec[i] = np.float32(np.clip((0.0 - fb["mu"]) / fb["sigma"], -CLIP_Z, CLIP_Z))
+            else:
+                spei_params = self.climatology[tid]["spei"].get(dkey)
+                spei_1m_vec[i] = np.float32(_compute_spei_scalar(0.0, *spei_params)) if spei_params is not None else np.nan
+
+        snap = {
+            "taluka_ids": np.array(tids),
+            "rain_mm": np.ascontiguousarray(current_raw["rain_mm"].values, dtype=np.float64),
+            "tmean_c": np.ascontiguousarray(current_raw["tmean_c"].values, dtype=np.float64),
+            "td_c": np.ascontiguousarray(current_raw["td_c"].values, dtype=np.float64),
+            "pet_mm": np.ascontiguousarray(current_raw["pet_mm"].values, dtype=np.float64),
+            "sm_rz": np.ascontiguousarray(current_raw["sm_rz_m3m3"].values, dtype=np.float64),
+            "vpd_mu": vpd_mu,
+            "vpd_sigma": vpd_sigma,
+            "spei_1m_vec": spei_1m_vec,
+            "base_X_flash": np.ascontiguousarray(current_features[self.flash_feature_cols].values, dtype=np.float32),
+            "base_X_seasonal": np.ascontiguousarray(current_features[self.seasonal_feature_cols].values, dtype=np.float32),
+        }
+        self._snapshot_cache[base_year] = snap
+        return snap
+
+    def _run_mc(self, snap, rain_delta, temp_delta, n_ensemble):
+        if self.using_rust_backend:
+            return _kp.rollout_soil_water_mc(
+                snap["rain_mm"], snap["tmean_c"], snap["td_c"], snap["pet_mm"], snap["sm_rz"],
+                float(rain_delta), float(temp_delta), int(n_ensemble),
+            )
+        return _rollout_soil_water_mc_numpy(
+            snap["rain_mm"], snap["tmean_c"], snap["td_c"], snap["pet_mm"], snap["sm_rz"],
+            float(rain_delta), float(temp_delta), int(n_ensemble),
+        )
+
+    def simulate_shock(self, rain_delta=0.0, temp_delta=0.0, base_year=2023, n_ensemble=500):
+        # OPTION 3 — KNOWN MODEL-SENSITIVITY LIMITATIONS (No retraining, no lag shifting):
+        #   * flash_20d is dominated by frozen historical soil-moisture-memory lags
+        #     (sma_lag1/2/3, sma_slope_3d) and is effectively invariant to vpd_z_t
+        #     (0.04% of span) and spei_1m (0.40% of span) on Taluka_0.
+        #   * seasonal_1m and seasonal_3m are NOT broadly sensitive to sma_t,
+        #     sm_deficit_x_vpd, or vpd_z_t (all <= 0.96% except seasonal_3m sma_t at
+        #     29.61% of a compressed 0.0406 span). Meaningful shock sensitivity flows
+        #     primarily through spei_1m (34.05% seasonal_1m, 10.48% seasonal_3m).
+        #   * Caveat: _prepare_snapshot currently caches spei_1m_vec at D=0.0 rather
+        #     than shocked (P' - PET'). See HORIZON_LIMITATION_NOTES for exact numbers.
+        snap = self._prepare_snapshot(base_year)
+        res = self._run_mc(snap, rain_delta, temp_delta, n_ensemble)
+
+        sm_med = res[:, 0].astype(np.float32)
+        vpd_z_new = ((res[:, 3] - snap["vpd_mu"]) / snap["vpd_sigma"]).astype(np.float32)
+
+        X_flash = snap["base_X_flash"].copy()
+        X_flash[:, self._idx_vpd_z_t] = vpd_z_new
+        X_flash[:, self._idx_spei_1m] = snap["spei_1m_vec"]
+
+        X_seas = snap["base_X_seasonal"].copy()
+        X_seas[:, self._sidx_sma_t] = sm_med
+        X_seas[:, self._sidx_vpd_z_t] = vpd_z_new
+        X_seas[:, self._sidx_sm_def] = (-sm_med) * vpd_z_new
+        X_seas[:, self._sidx_spei_1m] = snap["spei_1m_vec"]
+
+        return {
+            "backend": "rust" if self.using_rust_backend else "numpy",
+            "physical_mc": {
+                "sm_med": res[:, 0],
+                "sm_p05": res[:, 1],
+                "sm_p95": res[:, 2],
+                "vpd_med": res[:, 3],
+            },
+            "flash_20d": {
+                "q50": self._flash_booster_q50.inplace_predict(X_flash),
+                "limitation_note": HORIZON_LIMITATION_NOTES["flash_20d"],
+            },
+            "seasonal_1m": {
+                "q50": self._s1m_booster_q50.inplace_predict(X_seas) if self._s1m_booster_q50 is not None else None,
+                "limitation_note": HORIZON_LIMITATION_NOTES["seasonal_1m"],
+            },
+            "seasonal_3m": {
+                "q50": self._s3m_booster_q50.inplace_predict(X_seas) if self._s3m_booster_q50 is not None else None,
+                "limitation_note": HORIZON_LIMITATION_NOTES["seasonal_3m"],
+            },
+        }
+
+    def benchmark_simulate_shock(self, rain_delta=-30.0, temp_delta=2.0, base_year=2023, n_ensemble=500, n_runs=10):
+        rows = []
+        for _ in range(n_runs):
+            t0 = time.perf_counter()
+            snap = self._prepare_snapshot(base_year)
+            t1 = time.perf_counter()
+            res = self._run_mc(snap, rain_delta, temp_delta, n_ensemble)
+            t2 = time.perf_counter()
+            X = snap["base_X_flash"].copy()
+            X[:, self._idx_vpd_z_t] = ((res[:, 3] - snap["vpd_mu"]) / snap["vpd_sigma"]).astype(np.float32)
+            X[:, self._idx_spei_1m] = snap["spei_1m_vec"]
+            t3 = time.perf_counter()
+            preds = self._flash_booster_q50.inplace_predict(X)
+            t4 = time.perf_counter()
+            rows.append(((t1 - t0) * 1000, (t2 - t1) * 1000, (t3 - t2) * 1000, (t4 - t3) * 1000, (t4 - t0) * 1000, preds))
+        return rows
+
+
+if __name__ == "__main__":
+    wm = KairosWorldModel()
+    print(f"Backend: {'RUST (kairos_physics)' if wm.using_rust_backend else 'PURE-PYTHON NUMPY FALLBACK'}")
+    print(f"Loaded horizons: {list(wm.models.keys())}")
+    out = wm.simulate_shock(rain_delta=-30.0, temp_delta=2.0, base_year=2023, n_ensemble=500)
+    print("\n--- simulate_shock(-30%, +2.0C) END-TO-END CHECK ---")
+    print("physical_mc[0]:", {k: round(float(v[0]), 4) for k, v in out["physical_mc"].items()})
+    for h in ["flash_20d", "seasonal_1m", "seasonal_3m"]:
+        vals = out[h]["q50"]
+        print(f"\n[{h}] first 5 q50: {np.round(vals[:5], 4) if vals is not None else None}")
+        print(f"[{h}] limitation_note: {out[h]['limitation_note']}")
+
+    bench = wm.benchmark_simulate_shock(-30.0, 2.0, n_runs=10)
+    arr = np.array([r[:5] for r in bench[1:]])
+    print("\nSteady-state median (Runs 2-10, flash_20d benchmark): "
+          f"prep={np.median(arr[:,0]):.2f} ms | mc={np.median(arr[:,1]):.2f} ms | "
+          f"feat={np.median(arr[:,2]):.2f} ms | xgb={np.median(arr[:,3]):.2f} ms | "
+          f"TOTAL={np.median(arr[:,4]):.2f} ms")

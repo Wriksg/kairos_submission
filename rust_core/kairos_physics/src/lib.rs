@@ -15,6 +15,17 @@ mod water_balance;
 #[pyfunction] fn run_aci(ns: Vec<f64>, ta: f64, g: f64) -> Vec<f64> { aci::run_aci(ns, ta, g) }
 
 #[pyfunction]
+fn run_aci_dekadal_closed_loop(
+    scores: Vec<f64>,
+    dekad_sizes: Vec<usize>,
+    target_alpha: f64,
+    gamma: f64,
+    window_size: usize,
+) -> (Vec<f64>, Vec<f64>) {
+    aci::run_aci_dekadal_closed_loop(scores, dekad_sizes, target_alpha, gamma, window_size)
+}
+
+#[pyfunction]
 fn rollout_soil_water_mc<'py>(
     py: Python<'py>,
     rain_mm: numpy::PyReadonlyArray1<'py, f64>,
@@ -26,7 +37,10 @@ fn rollout_soil_water_mc<'py>(
     temp_delta_c: f64,
     n_ensemble: usize,
 ) -> Bound<'py, numpy::PyArray2<f64>> {
-    water_balance::rollout_soil_water_mc(py, rain_mm, tmean_c, td_c, pet_mm, sm_rz, rain_delta_pct, temp_delta_c, n_ensemble)
+    water_balance::rollout_soil_water_mc(
+        py, rain_mm, tmean_c, td_c, pet_mm, sm_rz,
+        rain_delta_pct, temp_delta_c, n_ensemble,
+    )
 }
 
 #[pymodule]
@@ -41,6 +55,7 @@ fn kairos_physics(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fit_all_gamma_spi, m)?)?;
     m.add_function(wrap_pyfunction!(fit_all_loglogistic_spei, m)?)?;
     m.add_function(wrap_pyfunction!(run_aci, m)?)?;
+    m.add_function(wrap_pyfunction!(run_aci_dekadal_closed_loop, m)?)?;
     m.add_function(wrap_pyfunction!(rollout_soil_water_mc, m)?)?;
     Ok(())
 }

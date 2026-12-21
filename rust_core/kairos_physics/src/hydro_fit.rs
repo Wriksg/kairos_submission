@@ -84,3 +84,43 @@ pub fn fit_all_gamma_spi(data: Vec<Vec<f64>>) -> Vec<(f64, f64, f64)> {
 pub fn fit_all_loglogistic_spei(data: Vec<Vec<f64>>) -> Vec<(f64, f64, f64)> {
     data.into_par_iter().map(fit_loglogistic_spei).collect()
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TOL: f64 = 1e-5;
+
+    #[test]
+    fn test_gamma_spi_matches_scipy() {
+        let rain = vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 4.2, 6.8, 9.1, 11.5, 12.0, 14.3, 15.8, 17.2, 18.9, 20.1, 22.4, 24.0, 26.5, 28.2, 30.0, 33.4, 36.1, 39.8, 42.5, 46.0, 50.2, 55.6, 61.0, 68.4, 75.0];
+        let (q, alpha, beta) = fit_gamma_spi(rain);
+        assert!((q - 2.424242424242424e-01).abs() < TOL, "q mismatch: {q}");
+        assert!((alpha - 2.343512595123564e+00).abs() < TOL, "alpha mismatch: {alpha}");
+        assert!((beta - 1.312559619436487e+01).abs() < TOL, "beta mismatch: {beta}");
+        let spi_pos = compute_spi(25.0, q, alpha, beta);
+        assert!((spi_pos - (2.427059744344198e-01)).abs() < TOL, "spi_pos mismatch: {spi_pos}");
+        let spi_zero = compute_spi(0.0, q, alpha, beta);
+        assert!((spi_zero - (-6.985257103450601e-01)).abs() < TOL, "spi_zero mismatch: {spi_zero}");
+    }
+
+    #[test]
+    fn test_loglogistic_spei_matches_scipy() {
+        let wb = vec![-14.2, -12.5, -11.0, -9.8, -8.4, -7.2, -6.1, -5.0, -4.1, -3.2, -2.1, -1.0, 0.2, 1.3, 2.5, 3.6, 4.8, 6.1, 7.5, 9.0, 10.4, 12.1, 13.8, 15.9, 18.0, 20.5, 23.2, 26.4, 30.0, 34.5, 40.0, 46.8, 55.0];
+        let (alpha, beta, gamma_loc) = fit_loglogistic_spei(wb);
+        assert!((alpha - 3.718120698725518e+01).abs() < TOL, "alpha mismatch: {alpha}");
+        assert!((beta - 4.246499103758021e+00).abs() < TOL, "beta mismatch: {beta}");
+        assert!((gamma_loc - (-3.180265626445620e+01)).abs() < TOL, "gamma mismatch: {gamma_loc}");
+        let spei_val = compute_spei(12.0, alpha, beta, gamma_loc);
+        assert!((spei_val - (4.324481124339053e-01)).abs() < TOL, "spei mismatch: {spei_val}");
+    }
+
+    #[test]
+    fn test_thermodynamics_helpers() {
+        let vpd = calculate_vpd(30.0, 20.0);
+        assert!(vpd > 1.8 && vpd < 2.0, "unexpected vpd: {vpd}");
+        assert!((calculate_sm_rz(0.2, 0.3) - 0.275).abs() < 1e-12);
+        assert!((calculate_vci(0.4, 0.2, 0.6) - 50.0).abs() < 1e-12);
+    }
+}
