@@ -96,12 +96,178 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
     print(f"Variable layout built: n_vars={n_vars} (y={n_y}, x={n_x}, u={n_u}, eta={n_eta}, z={n_z})")
     print("Objective vector c built, shape:", c.shape)
 
-    raise NotImplementedError(
-        "Constraint matrix (A_ub/A_eq) not yet implemented -- review the "
-        "variable layout and objective above first. Constraints to add next: "
-        "demand balance per (j,omega), fleet/budget/reservoir caps linking "
-        "stage-1 y to stage-2 x, and the CVaR z_omega >= L_omega - eta rows."
+    # --- PLACEHOLDER CONSTANT (assumption #1) ---
+    # No OSRM turnaround-time model wired in yet (see Pillar 2, playbook Part 3.1).
+    # This number is invented, not derived from H_max/road_dist_km.
+    TRIPS_PER_TANKER_PLACEHOLDER = 2.0
+
+    A_rows = []
+    row_lb = []
+    row_ub = []
+
+    v_daily_avail = prob.base.resolved_v_daily_avail_kl()
+    demand_scenarios = prob.demand_kl_scenarios
+    trip_cost = 2.0 * prob.base.road_dist_km * prob.base.fuel_rate_inr_per_km
+
+    # (A) Demand balance: sum_r x[r,j,w] + u[j,w] == demand_kl_scenarios[w,j]
+    for w in range(S):
+        for j in range(T):
+            row = np.zeros(n_vars)
+            for r in range(R):
+                row[x_idx(r, j, w)] = float(prob.base.tanker_volume_kl)
+            row[u_idx(j, w)] = 1.0
+            A_rows.append(row)
+            val = float(demand_scenarios[w, j])
+            row_lb.append(val)
+            row_ub.append(val)
+
+    # (B) Stage-1 -> stage-2 fleet link
+    for w in range(S):
+        for r in range(R):
+            row = np.zeros(n_vars)
+            for j in range(T):
+                row[x_idx(r, j, w)] = 1.0
+            row[y_idx(r)] = -TRIPS_PER_TANKER_PLACEHOLDER
+            A_rows.append(row)
+            row_lb.append(-np.inf)
+            row_ub.append(0.0)
+
+    # (C) Global fleet cap
+    for w in range(S):
+        row = np.zeros(n_vars)
+        for r in range(R):
+            for j in range(T):
+                row[x_idx(r, j, w)] = 1.0
+        A_rows.append(row)
+        row_lb.append(-np.inf)
+        row_ub.append(float(prob.base.fleet_max_trips))
+
+    # (D) Reservoir cap
+    for w in range(S):
+        for r in range(R):
+            row = np.zeros(n_vars)
+            for j in range(T):
+                row[x_idx(r, j, w)] = 1.0
+            A_rows.append(row)
+            row_lb.append(-np.inf)
+            row_ub.append(float(prob.base.reservoir_cap_kl[r]) / float(prob.base.tanker_volume_kl))
+
+    # (E) Daily extraction cap
+    tanker_kl = float(prob.base.tanker_volume_kl)
+    for w in range(S):
+        for r in range(R):
+            row = np.zeros(n_vars)
+            for j in range(T):
+                row[x_idx(r, j, w)] = tanker_kl
+            A_rows.append(row)
+            row_lb.append(-np.inf)
+            row_ub.append(float(v_daily_avail[r]))
+
+    # (F) Per-scenario budget (assumption #2: per-scenario, not expected-value)
+    for w in range(S):
+        row = np.zeros(n_vars)
+        for r in range(R):
+            for j in range(T):
+                row[x_idx(r, j, w)] = float(trip_cost[r, j])
+        A_rows.append(row)
+        row_lb.append(-np.inf)
+        row_ub.append(float(prob.base.budget_inr))
+
+    # (G) CVaR slack: -sum_j w_people*u[j,w] + eta + z[w] >= 0
+    for w in range(S):
+        row = np.zeros(n_vars)
+        for j in range(T):
+            row[u_idx(j, w)] = -prob.w_people
+        row[eta_idx()] = 1.0
+        row[z_idx(w)] = 1.0
+        A_rows.append(row)
+        row_lb.append(0.0)
+        row_ub.append(np.inf)
+
+    # (H) NEW ASSUMPTION: tanker pool = fleet_max_trips // trips_per_tanker
+    row = np.zeros(n_vars)
+    for r in range(R):
+        row[y_idx(r)] = 1.0
+    A_rows.append(row)
+    row_lb.append(-np.inf)
+    row_ub.append(float(prob.base.fleet_max_trips // int(TRIPS_PER_TANKER_PLACEHOLDER)))
+
+    expected_rows = T * S + R * S + S + R * S + R * S + S + S + 1
+    A_matrix = np.vstack(A_rows)
+    print(f"Constraint rows built: {A_matrix.shape[0]} (expected {expected_rows})")
+    assert A_matrix.shape[0] == expected_rows, (
+        f"ROW COUNT MISMATCH: got {A_matrix.shape[0]}, expected {expected_rows}"
     )
+    assert A_matrix.shape[1] == n_vars, "column count must equal n_vars"
+
+    constraints = LinearConstraint(A_matrix, np.array(row_lb), np.array(row_ub))
+
+    lb = np.zeros(n_vars)
+    ub = np.full(n_vars, np.inf)
+    eligible = prob.base.p_mod_synthetic >= prob.base.drought_risk_gate
+    for w in range(S):
+        for r in range(R):
+            for j in range(T):
+                if not eligible[j]:
+                    ub[x_idx(r, j, w)] = 0.0
+    lb[eta_idx()] = -np.inf
+
+    integrality = np.zeros(n_vars, dtype=int)
+    for r in range(R):
+        integrality[y_idx(r)] = 1
+
+    print("Bounds and integrality built. Solving...")
+    res = milp(c=c, integrality=integrality, bounds=Bounds(lb, ub), constraints=constraints)
+
+    if res.x is None:
+        print(f"SOLVE FAILED: status={res.status}, message={res.message}")
+        return {"success": False, "status": res.status, "message": res.message}
+
+    y_sol = np.rint(res.x[y_idx(0):y_idx(0) + R])
+    print(f"Solve succeeded. objective={res.fun:.4f}")
+    print(f"y (tankers pre-positioned per reservoir): {y_sol}")
+
+    X = np.array([[[res.x[x_idx(r, j, w)] for w in range(S)] for j in range(T)] for r in range(R)])
+    U = np.array([[res.x[u_idx(j, w)] for w in range(S)] for j in range(T)])
+    out = X.sum(axis=1)  # trips per (reservoir, scenario)
+    checks = {
+        "water balance": np.allclose(tanker_kl * X.sum(axis=0) + U, demand_scenarios.T),
+        "trips within y": np.all(out <= TRIPS_PER_TANKER_PLACEHOLDER * y_sol[:, None] + 1e-6),
+        "fleet": np.all(out.sum(axis=0) <= prob.base.fleet_max_trips + 1e-6),
+        "reservoir cap": np.all(tanker_kl * out <= prob.base.reservoir_cap_kl[:, None] + 1e-6),
+        "daily cap": np.all(tanker_kl * out <= v_daily_avail[:, None] + 1e-6),
+        "budget": np.all((trip_cost[:, :, None] * X).sum(axis=(0, 1)) <= prob.base.budget_inr + 1e-6),
+        "drought gate": np.allclose(X[:, ~eligible, :], 0.0),
+    }
+    for name, ok in checks.items():
+        print(f"{name}: {'PASS' if ok else 'FAIL'}")
+    print("trips per scenario:", np.round(out.sum(axis=0), 2))
+    print("unserved kL per scenario:", np.round(U.sum(axis=0), 1))
+
+    X = np.array([[[res.x[x_idx(r, j, w)] for w in range(S)] for j in range(T)] for r in range(R)])
+    U = np.array([[res.x[u_idx(j, w)] for w in range(S)] for j in range(T)])
+    out = X.sum(axis=1)  # trips per (reservoir, scenario)
+    checks = {
+        "water balance": np.allclose(tanker_kl * X.sum(axis=0) + U, demand_scenarios.T),
+        "trips within y": np.all(out <= TRIPS_PER_TANKER_PLACEHOLDER * y_sol[:, None] + 1e-6),
+        "fleet": np.all(out.sum(axis=0) <= prob.base.fleet_max_trips + 1e-6),
+        "reservoir cap": np.all(tanker_kl * out <= prob.base.reservoir_cap_kl[:, None] + 1e-6),
+        "daily cap": np.all(tanker_kl * out <= v_daily_avail[:, None] + 1e-6),
+        "budget": np.all((trip_cost[:, :, None] * X).sum(axis=(0, 1)) <= prob.base.budget_inr + 1e-6),
+        "drought gate": np.allclose(X[:, ~eligible, :], 0.0),
+    }
+    for name, ok in checks.items():
+        print(f"{name}: {'PASS' if ok else 'FAIL'}")
+    print("trips per scenario:", np.round(out.sum(axis=0), 2))
+    print("unserved kL per scenario:", np.round(U.sum(axis=0), 1))
+
+    return {
+        "success": True,
+        "objective": float(res.fun),
+        "y": y_sol,
+        "raw_x": res.x,
+        "n_constraint_rows": int(A_matrix.shape[0]),
+    }
 
 
 if __name__ == "__main__":
