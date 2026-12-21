@@ -21,3 +21,4 @@ Thumbs.db
 .vscode/
 .idea/
 data/processed/sample_output_payload_SYNTHETIC.json
+or_engine/omega/__pycache__/
