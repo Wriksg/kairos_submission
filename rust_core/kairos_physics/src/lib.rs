@@ -5,6 +5,7 @@ mod water_balance;
 mod rough_paths;
 mod sheaf_tda;
 mod dro_geometry;
+mod instanton;
 
 #[pyclass(get_all)]
 #[derive(Clone, Debug)]
@@ -176,6 +177,27 @@ fn wasserstein_dro_risk_batch(
     })
 }
 
+
+#[pyfunction]
+fn solve_gmam_instanton(
+    py: Python<'_>,
+    taluka_id: String,
+    dekad: u8,
+    year: i32,
+) -> PyResult<instanton::InstantonResult> {
+    let python_bin = match std::env::var("KAIROS_PYTHON") {
+        Ok(b) if !b.trim().is_empty() => b,
+        _ => py
+            .import_bound("sys")?
+            .getattr("executable")?
+            .extract::<String>()?,
+    };
+    py.allow_threads(|| {
+        instanton::solve_gmam_instanton_subprocess(&python_bin, &taluka_id, dekad, year)
+    })
+    .map_err(pyo3::exceptions::PyRuntimeError::new_err)
+}
+
 #[pymodule]
 fn kairos_physics(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fit_gamma_spi, m)?)?;
@@ -199,5 +221,7 @@ fn kairos_physics(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(wasserstein_dro_risk, m)?)?;
     m.add_function(wrap_pyfunction!(wasserstein_dro_risk_batch, m)?)?;
     m.add_class::<PersistenceResult>()?;
+    m.add_function(wrap_pyfunction!(solve_gmam_instanton, m)?)?;
+    m.add_class::<instanton::InstantonResult>()?;
     Ok(())
 }
