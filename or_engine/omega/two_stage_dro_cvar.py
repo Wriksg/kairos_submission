@@ -244,23 +244,6 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
     print("trips per scenario:", np.round(out.sum(axis=0), 2))
     print("unserved kL per scenario:", np.round(U.sum(axis=0), 1))
 
-    X = np.array([[[res.x[x_idx(r, j, w)] for w in range(S)] for j in range(T)] for r in range(R)])
-    U = np.array([[res.x[u_idx(j, w)] for w in range(S)] for j in range(T)])
-    out = X.sum(axis=1)  # trips per (reservoir, scenario)
-    checks = {
-        "water balance": np.allclose(tanker_kl * X.sum(axis=0) + U, demand_scenarios.T),
-        "trips within y": np.all(out <= TRIPS_PER_TANKER_PLACEHOLDER * y_sol[:, None] + 1e-6),
-        "fleet": np.all(out.sum(axis=0) <= prob.base.fleet_max_trips + 1e-6),
-        "reservoir cap": np.all(tanker_kl * out <= prob.base.reservoir_cap_kl[:, None] + 1e-6),
-        "daily cap": np.all(tanker_kl * out <= v_daily_avail[:, None] + 1e-6),
-        "budget": np.all((trip_cost[:, :, None] * X).sum(axis=(0, 1)) <= prob.base.budget_inr + 1e-6),
-        "drought gate": np.allclose(X[:, ~eligible, :], 0.0),
-    }
-    for name, ok in checks.items():
-        print(f"{name}: {'PASS' if ok else 'FAIL'}")
-    print("trips per scenario:", np.round(out.sum(axis=0), 2))
-    print("unserved kL per scenario:", np.round(U.sum(axis=0), 1))
-
     return {
         "success": True,
         "objective": float(res.fun),
