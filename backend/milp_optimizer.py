@@ -51,25 +51,59 @@ def _resolve_reservoir_id(rec: dict[str, Any], idx: int) -> str:
 def load_reservoir_catalog(
     reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
     allocation_fraction: float = 0.05,
+    current_live_storage_mcm: dict[str, float] | None = None,
+    current_gross_storage_mcm: dict[str, float] | None = None,
+    min_reserve_mcm: float = 0.0,
+    dead_storage_mcm: dict[str, float] | None = None,
+    allow_legacy_design_cap_fallback: bool = False,
 ) -> tuple[dict[str, float], dict[str, str]]:
-    """Return (v_daily_avail_kl_by_id, display_names_by_id) keyed by reservoir_id."""
+    """Return daily extraction caps in kL, using separate scenario snapshots."""
+    if current_live_storage_mcm is not None and current_gross_storage_mcm is not None:
+        raise ValueError("Supply current live OR current gross storage, not both")
+
     path = Path(reservoirs_path)
     if not path.exists():
         return {}, {}
+
     payload = json.loads(path.read_text(encoding="utf-8"))
     records = payload.get("reservoirs", payload) if isinstance(payload, dict) else payload
+
     avail_by_id: dict[str, float] = {}
     names_by_id: dict[str, str] = {}
+
     if isinstance(records, list):
         for idx, rec in enumerate(records):
             if not isinstance(rec, dict):
                 continue
+
             rid = _resolve_reservoir_id(rec, idx)
-            display_name = str(rec.get("name") or rid)
-            names_by_id[rid] = display_name
-            live_mcm = rec.get("designed_live_storage_mcm")
-            if live_mcm is not None:
-                avail_by_id[rid] = float(live_mcm) * float(allocation_fraction) * 1e6
+            names_by_id[rid] = str(rec.get("name") or rid)
+
+            design = rec.get("designed_live_storage_mcm")
+            if design is None:
+                avail_by_id[rid] = 0.0
+                continue
+
+            design = float(design)
+            live = (current_live_storage_mcm or {}).get(rid)
+            gross = (current_gross_storage_mcm or {}).get(rid)
+
+            if live is not None:
+                usable = max(0.0, float(live) - float(min_reserve_mcm))
+            elif gross is not None:
+                dead = float((dead_storage_mcm or {}).get(rid, 0.0))
+                usable = max(
+                    0.0,
+                    float(gross) - dead - float(min_reserve_mcm),
+                )
+            elif allow_legacy_design_cap_fallback:
+                usable = design
+            else:
+                usable = 0.0
+
+            avail_mcm = min(float(allocation_fraction) * design, usable)
+            avail_by_id[rid] = avail_mcm * 1e6
+
     return avail_by_id, names_by_id
 
 
@@ -77,7 +111,7 @@ def load_reservoir_daily_avail_kl(
     reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
     allocation_fraction: float = 0.05,
 ) -> dict[str, float]:
-    """Pull 5% of designed_live_storage_mcm keyed by reservoir_id (kL/day)."""
+    """Return storage-aware daily extraction caps in kL/day by reservoir ID."""
     avail_by_id, _ = load_reservoir_catalog(
         reservoirs_path=reservoirs_path,
         allocation_fraction=allocation_fraction,
@@ -107,8 +141,16 @@ class DispatchProblem:
     stressed_fraction_standin: np.ndarray | None = None
     lpcd_standin: float = 55.0
     max_demand_saturation: float = 1.0
-    # Per-reservoir daily extraction cap (kL/day) from 5% live storage rule
+    allocation_fraction: float = 0.05
+    # Per-reservoir daily extraction cap (kL/day) from live-storage rule.
     v_daily_avail_kl: np.ndarray | None = None
+    # Scenario/date snapshot inputs (MCM), separate from static dam metadata.
+    current_live_storage_mcm: np.ndarray | None = None
+    current_gross_storage_mcm: np.ndarray | None = None
+    reservoir_dead_storage_mcm: np.ndarray | None = None
+    reservoir_design_storage_mcm: np.ndarray | None = None
+    min_reserve_mcm: float = 0.0
+    allow_legacy_design_cap_fallback: bool = False
     # Fodder (f_j in ₹ Lakhs, shape (T,))
     rainfed_cropland_km2_standin: np.ndarray | None = None
     fodder_max_lakhs_standin: np.ndarray | None = None
@@ -119,12 +161,63 @@ class DispatchProblem:
     def resolved_v_daily_avail_kl(self) -> np.ndarray:
         if self.v_daily_avail_kl is not None:
             return np.asarray(self.v_daily_avail_kl, dtype=float)
-        loaded_by_id, _ = load_reservoir_catalog()
-        vals = [
-            float(loaded_by_id.get(rid, self.reservoir_cap_kl[i]))
-            for i, rid in enumerate(self.reservoir_ids)
-        ]
-        return np.asarray(vals, dtype=float)
+
+        count = len(self.reservoir_ids)
+
+        if self.current_live_storage_mcm is not None and self.current_gross_storage_mcm is not None:
+            raise ValueError("Supply current live OR current gross storage, not both")
+
+        if self.current_live_storage_mcm is not None or self.current_gross_storage_mcm is not None:
+            if self.reservoir_design_storage_mcm is None:
+                raise ValueError("reservoir_design_storage_mcm is required with storage snapshots")
+
+            design = np.asarray(self.reservoir_design_storage_mcm, dtype=float)
+            if design.shape != (count,):
+                raise ValueError("Reservoir design storage must have shape (number of reservoirs,)")
+            if np.any(~np.isfinite(design)) or np.any(design < 0):
+                raise ValueError("Reservoir design storage must be finite and non-negative")
+
+            if self.current_live_storage_mcm is not None:
+                current = np.asarray(self.current_live_storage_mcm, dtype=float)
+                if current.shape != (count,):
+                    raise ValueError("Current live storage must have shape (number of reservoirs,)")
+                # WRD/CWC live storage is already net of dead storage.
+                usable = np.maximum(0.0, current - self.min_reserve_mcm)
+            else:
+                current = np.asarray(self.current_gross_storage_mcm, dtype=float)
+                if current.shape != (count,):
+                    raise ValueError("Current gross storage must have shape (number of reservoirs,)")
+                dead = (
+                    np.zeros(count, dtype=float)
+                    if self.reservoir_dead_storage_mcm is None
+                    else np.asarray(self.reservoir_dead_storage_mcm, dtype=float)
+                )
+                if dead.shape != (count,):
+                    raise ValueError("Dead storage must have shape (number of reservoirs,)")
+                usable = np.maximum(0.0, current - dead - self.min_reserve_mcm)
+
+            if np.any(~np.isfinite(current)) or np.any(current < 0):
+                raise ValueError("Current storage must be finite and non-negative")
+            return np.minimum(self.allocation_fraction * design, usable) * 1e6
+
+        if self.allow_legacy_design_cap_fallback:
+            design = self.reservoir_design_storage_mcm
+            if design is None:
+                loaded, _ = load_reservoir_catalog(
+                    allocation_fraction=self.allocation_fraction,
+                    allow_legacy_design_cap_fallback=True,
+                )
+                return np.asarray(
+                    [loaded.get(rid, 0.0) for rid in self.reservoir_ids],
+                    dtype=float,
+                )
+            design = np.asarray(design, dtype=float)
+            if design.shape != (count,):
+                raise ValueError("Reservoir design storage must have shape (number of reservoirs,)")
+            return np.maximum(0.0, self.allocation_fraction * design) * 1e6
+
+        # Fail closed: static metadata is not evidence of current water.
+        return np.zeros(count, dtype=float)
 
     def resolved_demand_kl(self) -> np.ndarray:
         if self.rural_population_standin is not None and self.stressed_fraction_standin is not None:
@@ -247,6 +340,8 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
             "jaldoot_alert": True,
         }
 
+    tanker_kl = float(prob.tanker_volume_kl)
+
     # Objective: maximize sum(x_weights[t]*x[r,t]) + sum(w_crop*p_mod[t]*cropland[t]*f[t])
     f_weights = prob.w_crop * prob.p_mod_synthetic * cropland_standin * eligible_mask
     c = np.concatenate([np.tile(-x_weights, r_count), -f_weights])
@@ -268,13 +363,12 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
     # 1a. Reservoir cap (kL)
     for r in range(r_count):
         row = np.zeros(n_vars)
-        row[r * t_count : (r + 1) * t_count] = 1.0
+        row[r * t_count : (r + 1) * t_count] = tanker_kl
         rows.append(row)
         lbs.append(-np.inf)
         ubs.append(float(prob.reservoir_cap_kl[r]))
 
     # 1b. Per-reservoir daily extraction cap V_daily_avail[r] (kL/day)
-    tanker_kl = float(prob.tanker_volume_kl)
     for r in range(r_count):
         row = np.zeros(n_vars)
         row[r * t_count : (r + 1) * t_count] = tanker_kl
@@ -286,7 +380,7 @@ def solve_relief_dispatch(prob: DispatchProblem) -> dict[str, Any]:
     for t in range(t_count):
         row = np.zeros(n_vars)
         for r in range(r_count):
-            row[r * t_count + t] = 1.0
+            row[r * t_count + t] = tanker_kl
         rows.append(row)
         lbs.append(-np.inf)
         ubs.append(float(prob.max_demand_saturation * demand_kl[t]))
@@ -361,6 +455,7 @@ def solve_naive_greedy_baseline(prob: DispatchProblem) -> dict[str, Any]:
             candidates.append((float(risk[t]) / denom, r, t))
     candidates.sort(reverse=True)
 
+    tanker_kl = float(prob.tanker_volume_kl)
     rem_res = np.minimum(prob.reservoir_cap_kl.astype(float), v_daily_avail).copy()
     rem_dem = prob.resolved_demand_kl().astype(float).copy()
     rem_fleet = float(prob.fleet_max_trips)
@@ -370,12 +465,13 @@ def solve_naive_greedy_baseline(prob: DispatchProblem) -> dict[str, Any]:
         cost = float(trip_cost[r, t])
         if cost <= 0 or cost > rem_budget:
             continue
-        avail = min(rem_res[r], rem_dem[t], rem_fleet, np.floor(rem_budget / cost))
+        max_trips_from_water = np.floor(min(rem_res[r], rem_dem[t]) / tanker_kl)
+        avail = min(max_trips_from_water, rem_fleet, np.floor(rem_budget / cost))
         if avail >= 1.0:
             trips = float(avail)
             x[r, t] += trips
-            rem_res[r] -= trips
-            rem_dem[t] -= trips
+            rem_res[r] -= trips * tanker_kl
+            rem_dem[t] -= trips * tanker_kl
             rem_fleet -= trips
             rem_budget -= trips * cost
 
@@ -401,14 +497,19 @@ def verify_hard_constraints(prob: DispatchProblem, sol: dict[str, Any]) -> dict[
 
     return {
         "fleet_limit_ok": bool(x.sum() <= prob.fleet_max_trips + 1e-6),
-        "reservoir_cap_ok": bool(np.all(x.sum(axis=1) <= prob.reservoir_cap_kl + 1e-6)),
+        "reservoir_cap_ok": bool(
+            np.all(float(prob.tanker_volume_kl) * x.sum(axis=1) <= prob.reservoir_cap_kl + 1e-6)
+        ),
         "v_daily_avail_ok": bool(
             np.all(float(prob.tanker_volume_kl) * x.sum(axis=1) <= v_daily_avail + 1e-6)
         ),
         "fodder_cap_ok": bool(np.all(f_lakhs <= f_max_lakhs + 1e-6)),
         "budget_ok": bool((x * trip_cost).sum() + f_lakhs.sum() * 1e5 <= prob.budget_inr + 1e-6),
         "demand_saturation_ok": bool(
-            np.all(x.sum(axis=0) <= prob.max_demand_saturation * prob.demand_kl + 1e-6)
+            np.all(
+                float(prob.tanker_volume_kl) * x.sum(axis=0)
+                <= prob.max_demand_saturation * prob.resolved_demand_kl() + 1e-6
+            )
         ),
         "drought_gate_ok": bool(
             len(ineligible_cols) == 0 or np.all(x[:, ineligible_cols] == 0.0)
@@ -454,11 +555,20 @@ def _report_case(label: str, prob: DispatchProblem) -> dict[str, Any]:
     binding = {
         "fleet": abs(milp_res["total_trips"] - prob.fleet_max_trips) <= 1e-6,
         "budget": abs(total_cost - prob.budget_inr) <= 1e-2,
-        "reservoir_cap": [bool(abs(a - b) <= 1e-6) for a, b in zip(res_sums, prob.reservoir_cap_kl)],
-        "v_daily_avail": [bool(abs(a - b) <= 1e-6) for a, b in zip(res_sums, v_avail)],
+        "reservoir_cap": [
+            bool(abs(a - b) <= 1e-6)
+            for a, b in zip(res_sums * prob.tanker_volume_kl, prob.reservoir_cap_kl)
+        ],
+        "v_daily_avail": [
+            bool(abs(a - b) <= 1e-6)
+            for a, b in zip(res_sums * prob.tanker_volume_kl, v_avail)
+        ],
         "demand_sat": [
             bool(abs(a - b) <= 1e-6)
-            for a, b in zip(tal_sums, prob.max_demand_saturation * prob.demand_kl)
+            for a, b in zip(
+                tal_sums * prob.tanker_volume_kl,
+                prob.max_demand_saturation * prob.resolved_demand_kl(),
+            )
         ],
     }
     gain = verified_gain_pct(milp_res, greedy_res, prob)

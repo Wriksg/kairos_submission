@@ -1,7 +1,7 @@
 """
 Part 10 latency benchmark — real 6x76 scale, 50 runs, 95th percentile check.
 v_daily_avail_kl resolves from the real reservoirs_marathwada.json via
-load_reservoir_catalog() (5% live-storage rule), not hand-computed here.
+explicit legacy design-cap fallback (5% design-storage rule) for v3.1 ablation.
 Run with: python scripts/benchmark_solve_latency.py
 """
 import json
@@ -77,6 +77,7 @@ def build_problem(reservoir_ids, reservoir_cap_kl, taluka_ids,
         budget_inr=120000000.0,
         drought_risk_gate=0.35,
         v_daily_avail_kl=None,
+        allow_legacy_design_cap_fallback=True,
         rural_population_standin=rural_population_standin,
         stressed_fraction_standin=np.full(n_t, STRESSED_FRACTION_STANDIN),
         rainfed_cropland_km2_standin=rainfed_cropland_km2_standin,
@@ -146,6 +147,7 @@ if __name__ == "__main__":
         budget_inr=120000000.0,
         drought_risk_gate=0.0,
         v_daily_avail_kl=None,
+        allow_legacy_design_cap_fallback=True,
         rural_population_standin=rural_pop,
         stressed_fraction_standin=np.full(len(taluka_ids), STRESSED_FRACTION_STANDIN),
         rainfed_cropland_km2_standin=cropland,

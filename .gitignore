@@ -19,6 +19,9 @@ Thumbs.db
 .vscode/
 .idea/
 data/processed/sample_output_payload_SYNTHETIC.json
+<<<<<<< HEAD
+or_engine/omega/__pycache__/
+=======
 # Geospatial branch ignores (merged from geospatial-engineer-part2-4)
 venv/
 .env
@@ -40,3 +43,4 @@ data/processed/modis_ndvi_combined.csv
 data/processed/sentinel1_sar_combined.csv
 drive-download-20261219T182143Z-1-001.zip
 *.pyc
+>>>>>>> upstream/main
