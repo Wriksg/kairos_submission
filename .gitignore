@@ -11,12 +11,36 @@ rust_core/kairos_physics/target/
 *.so
 *.dll
 *.dylib
-
 # Generated datasets (reproducible via ml/00_generate_synthetic_raw.py + ml/02_build_features.py)
 *.parquet
-
 # OS / editor files
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+data/processed/sample_output_payload_SYNTHETIC.json
+<<<<<<< HEAD
+or_engine/omega/__pycache__/
+=======
+# Geospatial branch ignores (merged from geospatial-engineer-part2-4)
+venv/
+.env
+test_ee.py
+tools/
+data/raw/chirps_dekadal/
+data/raw/era5_dekadal/
+data/raw/modis_ndvi_v2/
+data/raw/sentinel1_sar/
+data/raw/noaa/
+data/raw/districts_2011/
+data/raw/gadm41_IND.gpkg
+data/raw/geoBoundaries-IND-ADM3_simplified.geojson
+data/raw/reservoirs_marathwada.json
+data/raw/worldpop_population.csv
+data/processed/chirps_dekadal_combined.csv
+data/processed/era5_dekadal_combined.csv
+data/processed/modis_ndvi_combined.csv
+data/processed/sentinel1_sar_combined.csv
+drive-download-20261219T182143Z-1-001.zip
+*.pyc
+>>>>>>> upstream/main

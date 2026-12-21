@@ -23,7 +23,7 @@ CANDIDATE_TALUKA_PATHS = [
     Path("data/taluka_static_metadata.csv"),
     Path("taluka_static_metadata.csv"),
 ]
-DEFAULT_OUT_CSV = Path("data/processed/reservoir_road_matrix.csv")
+DEFAULT_OUT_CSV = Path("data/processed/reservoir_road_matrix_v1_standin.csv")
 DEFAULT_OUT_GEOJSON = Path("data/processed/reservoir_routes.geojson")
 DEFAULT_FAIL_LOG = Path("data/processed/osrm_failures.log")
 OSRM_BASE_URL = "http://router.project-osrm.org/route/v1/driving"
@@ -68,7 +68,7 @@ def detect_column(fieldnames: list[str], candidates: list[str], label: str) -> s
 
 def load_talukas(csv_path: Path) -> list[dict]:
     with csv_path.open("r", encoding="utf-8-sig", newline="") as f:
-        reader = csv.DictReader(f)
+        reader = csv.DictReader(([line for line in open(csv_path, 'r', encoding='utf-8', newline='') if line.strip() and not line.lstrip().startswith('#')]))
         if not reader.fieldnames:
             raise ValueError(f"Empty or headerless CSV: {csv_path}")
 
@@ -227,7 +227,7 @@ def main() -> None:
     parser.add_argument(
         "--out-csv",
         default=str(DEFAULT_OUT_CSV),
-        help="Output CSV path (default: data/processed/reservoir_road_matrix.csv)",
+        help="Output CSV path (default: data/processed/reservoir_road_matrix_v1_standin.csv)",
     )
     parser.add_argument(
         "--out-geojson",

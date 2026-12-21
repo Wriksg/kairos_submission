@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Dry-run test harness for scripts/build_osrm_road_matrix.py.
-Writes strictly to test_fixtures/ and never touches data/processed/reservoir_road_matrix.csv.
+Writes strictly to test_fixtures/ and never touches data/processed/reservoir_road_matrix_v1_standin.csv.
 """
 
 import csv
@@ -21,7 +21,7 @@ FAKE_TALUKAS_CSV = FIXTURES_DIR / "fake_talukas.csv"
 OUT_CSV = FIXTURES_DIR / "dry_run_reservoir_road_matrix.csv"
 OUT_GEOJSON = FIXTURES_DIR / "dry_run_reservoir_routes.geojson"
 OUT_FAIL_LOG = FIXTURES_DIR / "dry_run_osrm_failures.log"
-REAL_MATRIX_CSV = REPO_ROOT / "data/processed/reservoir_road_matrix.csv"
+REAL_MATRIX_CSV = REPO_ROOT / "data/processed/reservoir_road_matrix_v1_standin.csv"
 
 
 def main() -> None:
@@ -181,7 +181,7 @@ def main() -> None:
         REAL_MATRIX_CSV.stat().st_mtime if REAL_MATRIX_CSV.is_file() else None
     )
     assert real_matrix_mtime_before == real_matrix_mtime_after, "Real reservoir_road_matrix.csv was modified!"
-    print("[CHECK 5 - Isolation] data/processed/reservoir_road_matrix.csv untouched.")
+    print("[CHECK 5 - Isolation] data/processed/reservoir_road_matrix_v1_standin.csv untouched.")
     print("DRY RUN PASSED.")
 
 

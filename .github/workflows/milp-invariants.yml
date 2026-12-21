@@ -1,0 +1,23 @@
+name: MILP Invariants
+
+on:
+  push:
+    branches:
+      - feat/kairos-v3-1-reservoirs-osrm
+  pull_request:
+    branches:
+      - main
+      - feat/kairos-v3-1-reservoirs-osrm
+
+jobs:
+  milp-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy scipy pytest
+      - env:
+          PYTHONPATH: .
+        run: pytest -v tests/test_milp_invariants.py
