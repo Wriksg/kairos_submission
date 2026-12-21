@@ -116,7 +116,7 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
             for r in range(R):
                 row[x_idx(r, j, w)] = float(prob.base.tanker_volume_kl)
             row[u_idx(j, w)] = 1.0
-            A_rows.append(row)
+            A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
             val = float(demand_scenarios[w, j])
             row_lb.append(val)
             row_ub.append(val)
@@ -128,7 +128,7 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
             for j in range(T):
                 row[x_idx(r, j, w)] = 1.0
             row[y_idx(r)] = -TRIPS_PER_TANKER_PLACEHOLDER
-            A_rows.append(row)
+            A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
             row_lb.append(-np.inf)
             row_ub.append(0.0)
 
@@ -138,7 +138,7 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
         for r in range(R):
             for j in range(T):
                 row[x_idx(r, j, w)] = 1.0
-        A_rows.append(row)
+        A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
         row_lb.append(-np.inf)
         row_ub.append(float(prob.base.fleet_max_trips))
 
@@ -148,7 +148,7 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
             row = np.zeros(n_vars)
             for j in range(T):
                 row[x_idx(r, j, w)] = 1.0
-            A_rows.append(row)
+            A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
             row_lb.append(-np.inf)
             row_ub.append(float(prob.base.reservoir_cap_kl[r]) / float(prob.base.tanker_volume_kl))
 
@@ -159,7 +159,7 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
             row = np.zeros(n_vars)
             for j in range(T):
                 row[x_idx(r, j, w)] = tanker_kl
-            A_rows.append(row)
+            A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
             row_lb.append(-np.inf)
             row_ub.append(float(v_daily_avail[r]))
 
@@ -169,7 +169,7 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
         for r in range(R):
             for j in range(T):
                 row[x_idx(r, j, w)] = float(trip_cost[r, j])
-        A_rows.append(row)
+        A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
         row_lb.append(-np.inf)
         row_ub.append(float(prob.base.budget_inr))
 
@@ -180,7 +180,7 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
             row[u_idx(j, w)] = -prob.w_people
         row[eta_idx()] = 1.0
         row[z_idx(w)] = 1.0
-        A_rows.append(row)
+        A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
         row_lb.append(0.0)
         row_ub.append(np.inf)
 
@@ -188,12 +188,16 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
     row = np.zeros(n_vars)
     for r in range(R):
         row[y_idx(r)] = 1.0
-    A_rows.append(row)
+    A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
     row_lb.append(-np.inf)
     row_ub.append(float(prob.base.fleet_max_trips // int(TRIPS_PER_TANKER_PLACEHOLDER)))
 
     expected_rows = T * S + R * S + S + R * S + R * S + S + S + 1
-    A_matrix = np.vstack(A_rows)
+    from scipy.sparse import csr_matrix
+    cols = np.concatenate([i for i, _ in A_rows])
+    vals = np.concatenate([v for _, v in A_rows])
+    indptr = np.cumsum([0] + [len(i) for i, _ in A_rows])
+    A_matrix = csr_matrix((vals, cols, indptr), shape=(len(A_rows), n_vars))
     print(f"Constraint rows built: {A_matrix.shape[0]} (expected {expected_rows})")
     assert A_matrix.shape[0] == expected_rows, (
         f"ROW COUNT MISMATCH: got {A_matrix.shape[0]}, expected {expected_rows}"
