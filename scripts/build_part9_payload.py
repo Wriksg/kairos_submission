@@ -18,12 +18,13 @@ from backend.milp_optimizer import (
     solve_relief_dispatch,
     solve_naive_greedy_baseline,
     verify_hard_constraints,
-    verified_gain_pct,
     verified_gain_pct_people,
     load_reservoir_catalog,
 )
+from backend.reservoir_storage_pipeline import load_verified_current_live_storage
 
 RESERVOIR_JSON = "data/processed/reservoirs_marathwada.json"
+CURRENT_STORAGE_JSON = "data/processed/reservoir_storage_current.json"
 TALUKA_CSV = "data/processed/taluka_static_metadata.csv"
 ROAD_MATRIX_CSV = "data/processed/reservoir_road_matrix_v1_standin.csv"
 ROUTES_GEOJSON = "data/processed/reservoir_routes.geojson"
@@ -34,23 +35,71 @@ TOP_N_TALUKAS = 15
 
 
 def load_reservoirs():
-    with open(RESERVOIR_JSON, "r") as f:
+    with open(RESERVOIR_JSON, "r", encoding="utf-8") as f:
         data = json.load(f)
+
     reservoirs = data["reservoirs"]
     reservoir_ids = [r["reservoir_id"] for r in reservoirs]
     names_by_id = {r["reservoir_id"]: r["name"] for r in reservoirs}
-    live_storage_by_id = {r["reservoir_id"]: r["designed_live_storage_mcm"] for r in reservoirs}
+    design_live_storage_by_id = {
+        r["reservoir_id"]: float(r["designed_live_storage_mcm"])
+        for r in reservoirs
+    }
+
+    try:
+        current_live_storage_by_id, storage_diagnostics = (
+            load_verified_current_live_storage(
+                catalog_path=RESERVOIR_JSON,
+                snapshot_path=CURRENT_STORAGE_JSON,
+            )
+        )
+    except FileNotFoundError:
+        # No snapshot means no verified current storage: fail closed.
+        current_live_storage_by_id = {}
+        storage_diagnostics = {
+            "accepted_count": 0,
+            "rejected_count": 0,
+            "missing_reservoir_ids": reservoir_ids.copy(),
+            "snapshot_missing": True,
+        }
+
     reservoir_cap_kl_placeholder = np.full(len(reservoir_ids), 1_000_000.0)
-    return reservoir_ids, names_by_id, live_storage_by_id, reservoir_cap_kl_placeholder
+    return (
+        reservoir_ids,
+        names_by_id,
+        design_live_storage_by_id,
+        current_live_storage_by_id,
+        reservoir_cap_kl_placeholder,
+        storage_diagnostics,
+    )
 
 
 def load_talukas():
+    """Load taluka metadata and explicitly provisional population/cropland proxies."""
     df = pd.read_csv(TALUKA_CSV, comment="#")
     taluka_ids = df["taluka_id"].tolist()
     names_by_id = dict(zip(df["taluka_id"], df["taluka_name"]))
-    rural_population_standin = df["rural_population_STANDIN"].to_numpy(dtype=float)
-    rainfed_cropland_km2_standin = df["rainfed_cropland_km2_STANDIN"].to_numpy(dtype=float)
-    return taluka_ids, names_by_id, rural_population_standin, rainfed_cropland_km2_standin
+
+    # These source fields are NOT rural population or verified rainfed cropland.
+    population_total_proxy = pd.to_numeric(
+        df["population_total"], errors="raise"
+    ).to_numpy(dtype=float)
+    cropland_area_proxy = pd.to_numeric(
+        df["cropland_km2"], errors="raise"
+    ).to_numpy(dtype=float)
+
+    if (
+        not np.all(np.isfinite(population_total_proxy))
+        or np.any(population_total_proxy <= 0)
+    ):
+        raise ValueError("population_total proxy contains invalid values.")
+    if (
+        not np.all(np.isfinite(cropland_area_proxy))
+        or np.any(cropland_area_proxy <= 0)
+    ):
+        raise ValueError("cropland_km2 proxy contains invalid values.")
+
+    return taluka_ids, names_by_id, population_total_proxy, cropland_area_proxy
 
 
 def load_road_matrix(reservoir_ids, taluka_ids):
@@ -103,7 +152,8 @@ def make_synthetic_probabilities(n_talukas, seed=42):
 
 def build_output_payload(prob, milp_sol, greedy_sol, solve_time_ms,
                           reservoir_names_by_id, taluka_names_by_id,
-                          live_storage_by_id, route_lookup):
+                          design_live_storage_by_id, current_live_storage_by_id,
+                          route_lookup):
     x = milp_sol["x_trips"]  # shape (R, T)
     f_lakhs = milp_sol.get("f_fodder_lakhs", np.zeros(len(prob.taluka_ids)))
     trip_cost = 2.0 * prob.road_dist_km * prob.fuel_rate_inr_per_km
@@ -134,7 +184,26 @@ def build_output_payload(prob, milp_sol, greedy_sol, solve_time_ms,
     greedy_people_protected = float((greedy_trips_per_taluka * P_CAP_PEOPLE_PER_TRIP * eligible_mask).sum())
     milp_cost = float((x * trip_cost).sum())
     greedy_cost = float((greedy_x * trip_cost).sum())
-    gain = verified_gain_pct(milp_sol, greedy_sol, prob)
+    # Compare like-for-like tanker priority scores. The MILP's full objective
+    # also includes fodder benefit, while the greedy baseline has no fodder term.
+    tanker_weights = (
+        1.0 + 2.0 * prob.p_sev_synthetic + prob.p_mod_synthetic
+    ) * eligible_mask
+    milp_tanker_score = float((x * tanker_weights[None, :]).sum())
+    greedy_tanker_score = float((greedy_x * tanker_weights[None, :]).sum())
+
+    greedy_checks = verify_hard_constraints(prob, greedy_sol)
+    if (
+        greedy_checks["drought_gate_ok"]
+        and greedy_checks["budget_ok"]
+        and greedy_tanker_score > 0.0
+    ):
+        gain_tanker_score = (
+            100.0 * (milp_tanker_score - greedy_tanker_score)
+            / greedy_tanker_score
+        )
+    else:
+        gain_tanker_score = None
 
     gain_people = verified_gain_pct_people(total_people_protected, greedy_people_protected)
     severity_note = None
@@ -147,7 +216,9 @@ def build_output_payload(prob, milp_sol, greedy_sol, solve_time_ms,
     benchmark_vs_greedy = {
         "milp_people_protected": total_people_protected,
         "greedy_people_protected": greedy_people_protected,
-        "verified_gain_pct": gain,
+        "verified_gain_pct_tanker_score": gain_tanker_score,
+        "milp_tanker_weighted_score": milp_tanker_score,
+        "greedy_tanker_weighted_score": greedy_tanker_score,
         "verified_gain_pct_people": gain_people,
         "fuel_saved_lakhs": round((greedy_cost - milp_cost) / 100000.0, 2),
         "note": severity_note,
@@ -164,7 +235,8 @@ def build_output_payload(prob, milp_sol, greedy_sol, solve_time_ms,
         reservoir_utilization.append({
             "reservoir_id": rid,
             "name": reservoir_names_by_id.get(rid, rid),
-            "live_storage_mcm": live_storage_by_id.get(rid),
+            "live_storage_mcm": current_live_storage_by_id.get(rid),
+            "designed_live_storage_mcm": design_live_storage_by_id.get(rid),
             "daily_withdrawal_kl": round(withdrawn_kl, 2),
             "v_daily_avail_kl": round(avail_kl, 2),
             "utilization_pct": round(util_pct, 2),
@@ -215,8 +287,24 @@ def build_output_payload(prob, milp_sol, greedy_sol, solve_time_ms,
 
 
 if __name__ == "__main__":
-    reservoir_ids, res_names, live_storage, reservoir_cap_kl = load_reservoirs()
-    taluka_ids, tal_names, rural_pop, cropland = load_talukas()
+    (
+        reservoir_ids,
+        res_names,
+        design_live_storage,
+        current_live_storage,
+        reservoir_cap_kl,
+        storage_diagnostics,
+    ) = load_reservoirs()
+
+    print("\\n=== CURRENT WRD STORAGE VALIDATION ===")
+    print(json.dumps(storage_diagnostics, indent=2))
+    print(
+        "\\nWARNING: PROVISIONAL TALUKA INPUTS — population_total is a total-population "
+        "proxy, not verified rural population; cropland_km2 is not verified "
+        "rainfed cropland. Dispatch results are scenario estimates, not validated "
+        "operational forecasts."
+    )
+    taluka_ids, tal_names, population_total_proxy, cropland_area_proxy = load_talukas()
     road_dist_km, drive_time_min = load_road_matrix(reservoir_ids, taluka_ids)
     route_lookup = load_routes_geojson()
     p_sev, p_mod = make_synthetic_probabilities(len(taluka_ids))
@@ -234,9 +322,19 @@ if __name__ == "__main__":
         budget_inr=120000000.0,
         drought_risk_gate=0.35,
         v_daily_avail_kl=None,
-        rural_population_standin=rural_pop,
+        current_live_storage_mcm=np.asarray(
+            [current_live_storage.get(rid, 0.0) for rid in reservoir_ids],
+            dtype=float,
+        ),
+        reservoir_design_storage_mcm=np.asarray(
+            [design_live_storage[rid] for rid in reservoir_ids],
+            dtype=float,
+        ),
+        min_reserve_mcm=0.0,
+        # Legacy optimizer fields receive explicitly labelled provisional proxies.
+        rural_population_standin=population_total_proxy,
         stressed_fraction_standin=np.full(len(taluka_ids), STRESSED_FRACTION_STANDIN),
-        rainfed_cropland_km2_standin=cropland,
+        rainfed_cropland_km2_standin=cropland_area_proxy,
     )
 
     t0 = time.perf_counter()
@@ -248,7 +346,8 @@ if __name__ == "__main__":
 
     payload = build_output_payload(
         prob, milp_sol, greedy_sol, solve_time_ms,
-        res_names, tal_names, live_storage, route_lookup,
+        res_names, tal_names, design_live_storage, current_live_storage,
+        route_lookup,
     )
 
     print("\n=== SUMMARY ===")

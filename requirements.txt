@@ -75,3 +75,4 @@ MarkupSafe==3.0.4
 pluggy==1.7.0
 Pygments==2.21.0
 pytest==9.2.0
+PyMuPDF==2.3
