@@ -96,7 +96,7 @@ class KairosWorldModel:
         default_base_year=2023,
     ):
         self.using_rust_backend = USING_RUST_BACKEND
-        self.raw_path = Path(raw_path) if raw_path else REPO_ROOT / "kairos_raw_dekadal.parquet"
+        self.raw_path = Path(raw_path) if raw_path else REPO_ROOT / "data" / "processed" / "kairos_raw_dekadal.parquet"
         self.feature_path = Path(feature_path) if feature_path else REPO_ROOT / "data" / "processed" / "kairos_features_2002_2024.parquet"
         self.climatology_path = Path(climatology_path) if climatology_path else REPO_ROOT / "ml" / "artifacts" / "climatology_params_1981_2013.json"
         self.artifacts_dir = Path(artifacts_dir) if artifacts_dir else REPO_ROOT / "ml" / "artifacts"

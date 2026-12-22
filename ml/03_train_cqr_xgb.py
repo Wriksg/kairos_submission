@@ -7,11 +7,11 @@ from sklearn.metrics import mean_squared_error
 FEATURE_PATH = "data/processed/kairos_features_2002_2024.parquet"
 QUANTILES = [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
 
-def train_quantile_ensemble(df, target_col, feature_cols, horizon_name, persistence_col):
+def train_quantile_ensemble(df, target_col, target_year_col, feature_cols, horizon_name, persistence_col):
     print(f"\n--- Training Horizon: {horizon_name} (target={target_col}, n_features={len(feature_cols)}) ---")
 
-    train_df = df[df['year'] <= 2013].copy()
-    val_df = df[(df['year'] >= 2014) & (df['year'] <= 2016)].copy()
+    train_df = df[(df['year'] <= 2013) & df[target_year_col].notna() & (df[target_year_col] <= 2013)].copy()
+    val_df = df[(df['year'] >= 2014) & (df['year'] <= 2016) & df[target_year_col].notna() & (df[target_year_col] <= 2016)].copy()
     test_df = df[(df['year'] >= 2017) & (df['year'] <= 2023)].copy()
 
     X_train, y_train = train_df[feature_cols], train_df[target_col]
@@ -68,29 +68,35 @@ def main():
     df['target_flash'] = df.groupby('taluka_id')['sma_t'].shift(-2)
     df['target_seasonal_1m'] = df.groupby('taluka_id')['spei_3m'].shift(-3)
     df['target_seasonal'] = df.groupby('taluka_id')['spei_3m'].shift(-9)
+    df['target_flash_year'] = df.groupby('taluka_id')['year'].shift(-2)
+    df['target_seasonal_1m_year'] = df.groupby('taluka_id')['year'].shift(-3)
+    df['target_seasonal_year'] = df.groupby('taluka_id')['year'].shift(-9)
 
     keys = ['taluka_id', 'year', 'dekad_of_year']
-    targets = ['target_flash', 'target_seasonal_1m', 'target_seasonal']
+    targets = [
+        'target_flash', 'target_seasonal_1m', 'target_seasonal',
+        'target_flash_year', 'target_seasonal_1m_year', 'target_seasonal_year',
+    ]
 
     # Horizon 1: Flash Drought (t + 2 dekads)
     flash_features = [c for c in df.columns if c not in (keys + targets + ['sma_t', 'sm_deficit_x_vpd'])]
     flash_res = train_quantile_ensemble(
         df.dropna(subset=['target_flash']),
-        'target_flash', flash_features, 'flash_20d', 'sma_t'
+        'target_flash', 'target_flash_year', flash_features, 'flash_20d', 'sma_t'
     )
 
     # Horizon 2: Seasonal 1-Month (spei_3m at t + 3 dekads)
     s1m_features = [c for c in df.columns if c not in (keys + targets)]
     s1m_res = train_quantile_ensemble(
         df.dropna(subset=['target_seasonal_1m']),
-        'target_seasonal_1m', s1m_features, 'seasonal_1m', 'spei_3m'
+        'target_seasonal_1m', 'target_seasonal_1m_year', s1m_features, 'seasonal_1m', 'spei_3m'
     )
 
     # Horizon 3: Seasonal 3-Month (spei_3m at t + 9 dekads)
     s3m_features = [c for c in df.columns if c not in (keys + targets)]
     s3m_res = train_quantile_ensemble(
         df.dropna(subset=['target_seasonal']),
-        'target_seasonal', s3m_features, 'seasonal_3m', 'spei_3m'
+        'target_seasonal', 'target_seasonal_year', s3m_features, 'seasonal_3m', 'spei_3m'
     )
 
     print("\n============================================================")

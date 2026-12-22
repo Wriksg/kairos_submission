@@ -1,7 +1,7 @@
 import sys
 import pandas as pd
 
-RAW_PATH = "kairos_raw_dekadal.parquet"
+RAW_PATH = "data/processed/kairos_raw_dekadal.parquet"
 FEATURE_PATH = "data/processed/kairos_features_2002_2024.parquet"
 
 def check(label, passed, detail=""):
