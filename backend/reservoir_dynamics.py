@@ -204,3 +204,29 @@ def simulate_reservoir_storage(
         "complete": all(row["status"] == "COMPLETE" for row in results),
         "days": results,
     }
+def simulate_reservoir_storage_periods(
+    initial_storage_mcm: float,
+    capacity_mcm: float,
+    period_inputs: list[dict[str, Any]],
+    *,
+    initial_storage_provenance: str,
+    initial_storage_source: str,
+) -> dict[str, Any]:
+    """Simulate reservoir storage over arbitrary chronological periods.
+
+    Each flow value represents the total volume for that period in MCM.
+    The period date is its representative date, such as its ending date.
+
+    Missing flow values remain unknown, and unknown storage propagates.
+    Results are scenarios, not operational forecasts.
+    """
+    result = simulate_reservoir_storage(
+        initial_storage_mcm,
+        capacity_mcm,
+        period_inputs,
+        initial_storage_provenance=initial_storage_provenance,
+        initial_storage_source=initial_storage_source,
+    )
+
+    result["periods"] = result.pop("days")
+    return result

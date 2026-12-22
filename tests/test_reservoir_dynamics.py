@@ -165,3 +165,40 @@ def test_missing_flow_does_not_require_fabricated_provenance():
     result = simulate(100, 200, [record])
     assert result["days"][0]["ending_storage_mcm"] is None
     assert "inflow_mcm" in result["days"][0]["missing_components"]
+def test_generic_period_simulation_returns_periods_not_days():
+    from backend.reservoir_dynamics import simulate_reservoir_storage_periods
+
+    result = simulate_reservoir_storage_periods(
+        100,
+        200,
+        [
+            day(date="2026-12-10"),
+            day(date="2026-12-20"),
+            day(date="2026-12-30"),
+        ],
+        initial_storage_provenance="MEASURED",
+        initial_storage_source="verified storage observation",
+    )
+
+    assert len(result["periods"]) == 3
+    assert "days" not in result
+    assert result["periods"][0]["ending_storage_mcm"] == 106
+    assert result["periods"][1]["ending_storage_mcm"] == 112
+    assert result["periods"][2]["ending_storage_mcm"] == 118
+
+
+def test_generic_period_simulation_preserves_incomplete_status():
+    from backend.reservoir_dynamics import simulate_reservoir_storage_periods
+
+    result = simulate_reservoir_storage_periods(
+        100,
+        200,
+        [day(date="2026-12-10", inflow_mcm=None)],
+        initial_storage_provenance="MEASURED",
+        initial_storage_source="verified storage observation",
+    )
+
+    assert result["periods"][0]["status"] == "INCOMPLETE"
+    assert result["periods"][0]["ending_storage_mcm"] is None
+    assert result["final_storage_mcm"] is None
+    assert result["complete"] is False
