@@ -1,0 +1,103 @@
+{
+  "project": "KAIROS",
+  "audit_version": "1.0.0",
+  "readiness": "NOT_READY",
+  "summary": {
+    "pass": 10,
+    "warning": 8,
+    "fail": 0,
+    "check_count": 18
+  },
+  "checks": [
+    {
+      "name": "taluka_coverage",
+      "status": "PASS",
+      "detail": "76 unique taluka records."
+    },
+    {
+      "name": "taluka_numeric_values",
+      "status": "PASS",
+      "detail": "Metadata numeric fields are finite and non-negative."
+    },
+    {
+      "name": "static_data_provenance",
+      "status": "WARNING",
+      "detail": "Population/cropland metadata is explicitly marked as placeholder or stand-in data. Do not treat it as verified rural population or verified rainfed cropland."
+    },
+    {
+      "name": "historical_climate_coverage",
+      "status": "PASS",
+      "detail": "120,384 rows; 76 talukas; 1981–2024; 36 dekads per year."
+    },
+    {
+      "name": "historical_core_completeness",
+      "status": "PASS",
+      "detail": "All required historical climate fields are complete."
+    },
+    {
+      "name": "ndvi_temporal_boundary",
+      "status": "PASS",
+      "detail": "No NDVI values occur before 2002."
+    },
+    {
+      "name": "sar_temporal_boundary",
+      "status": "PASS",
+      "detail": "No SAR values occur before 2015."
+    },
+    {
+      "name": "ndvi_post_launch_coverage",
+      "status": "PASS",
+      "detail": "62,137/62,928 expected records have NDVI (98.7% coverage, 2002 onward)."
+    },
+    {
+      "name": "sar_post_launch_coverage",
+      "status": "PASS",
+      "detail": "21,683/27,360 expected records have SAR (79.3% coverage, 2015 onward)."
+    },
+    {
+      "name": "sar_annual_coverage",
+      "status": "WARNING",
+      "detail": "Years below the 80% SAR coverage monitoring threshold: 2015: 7.7%, 2016: 38.6%."
+    },
+    {
+      "name": "sar_taluka_coverage",
+      "status": "WARNING",
+      "detail": "Talukas below the 80% SAR coverage monitoring threshold: MH_BID_02: 71.9%, MH_CSN_02: 71.9%, MH_CSN_09: 71.9%, MH_CSN_04: 71.9%, MH_CSN_03: 72.2%, MH_BID_08: 75.3%, MH_BID_07: 75.3%, MH_BID_04: 75.3%, MH_BID_11: 75.3%, MH_JAL_08: 75.3%, MH_JAL_07: 75.3%, MH_HIN_05: 75.3%, MH_HIN_04: 75.3%, MH_HIN_03: 75.3%, MH_HIN_02: 75.3%, MH_HIN_01: 75.3%, MH_PAR_05: 75.3%, MH_PAR_04: 75.3%, MH_PAR_02: 75.3%, MH_PAR_03: 75.3%, MH_PAR_08: 75.3%, MH_PAR_07: 75.3%, MH_PAR_06: 75.3%, MH_PAR_09: 75.3%, MH_PAR_01: 75.3%, MH_NAN_15: 75.3%, MH_NAN_10: 75.3%, MH_NAN_08: 75.3%, MH_DHA_07: 75.6%, MH_DHA_06: 75.6%, MH_DHA_04: 75.6%, MH_DHA_03: 75.6%, MH_LAT_09: 75.6%, MH_LAT_08: 75.6%, MH_LAT_07: 75.6%, MH_LAT_06: 75.6%, MH_LAT_05: 75.6%, MH_LAT_04: 75.6%, MH_LAT_03: 75.6%, MH_LAT_02: 75.6%, MH_LAT_01: 75.6%, MH_BID_06: 75.6%, MH_BID_01: 75.6%, MH_DHA_02: 75.6%, MH_LAT_10: 75.6%."
+    },
+    {
+      "name": "historical_vs_forecast",
+      "status": "WARNING",
+      "detail": "The Parquet is a historical dekadal panel ending in 2024. Historical observations are not a live or forward-looking drought forecast."
+    },
+    {
+      "name": "reservoir_catalog",
+      "status": "PASS",
+      "detail": "Six unique reservoirs with positive design capacities."
+    },
+    {
+      "name": "current_reservoir_storage",
+      "status": "WARNING",
+      "detail": "0/6 reservoir records have a non-null, non-negative storage value and a parseable observation date. Source verification and freshness still require validation before operational use."
+    },
+    {
+      "name": "historical_reservoir_snapshots",
+      "status": "WARNING",
+      "detail": "5 historical snapshots are marked VERIFIED; they are not current storage observations."
+    },
+    {
+      "name": "road_matrix",
+      "status": "PASS",
+      "detail": "456 unique reservoir–taluka pairs with positive distances."
+    },
+    {
+      "name": "forecast_input_files",
+      "status": "WARNING",
+      "detail": "No forecast-named data files found under data/. Historical climate data does not replace forecast inputs."
+    },
+    {
+      "name": "synthetic_optimizer_inputs",
+      "status": "WARNING",
+      "detail": "The current dispatch workflow has documented synthetic/stand-in demand and drought-probability inputs. Do not present these as verified operational demand or forecast probabilities."
+    }
+  ]
+}
