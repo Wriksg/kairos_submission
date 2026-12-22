@@ -10,7 +10,7 @@ CLIP_Z = 3.719016  # Phi^-1(1e-4) / Phi^-1(1 - 1e-4)
 
 def build_features():
     print("Loading raw data...")
-    df = pd.read_parquet("kairos_raw_dekadal.parquet")
+    df = pd.read_parquet("data/processed/kairos_raw_dekadal.parquet")
     df = df.sort_values(['taluka_id', 'year', 'dekad_of_year']).reset_index(drop=True)
 
     print("Calculating dataset-wide VPD...")
@@ -35,7 +35,11 @@ def build_features():
         group['wb_3d'] = (group['rain_mm'] - group['pet_mm']).rolling(window=3).sum()
         group['wb_9d'] = (group['rain_mm'] - group['pet_mm']).rolling(window=9).sum()
 
+        # Strictly causal NDVI gap-fill (<= 2 dekads) BEFORE baseline fitting
+        group['ndvi_fill'] = group['ndvi_cropland'].ffill(limit=2)
+
         baseline = group[(group['year'] >= 1981) & (group['year'] <= 2013)].copy()
+        vci_baseline = group[(group['year'] >= 2002) & (group['year'] <= 2013)].copy()
         taluka_params = {'spi': {}, 'spei': {}, 'spei_fallback': {}, 'stats': {}, 'vci': {}}
 
         for d in range(1, 37):
@@ -97,21 +101,22 @@ def build_features():
             vpd_vals = b_slice['vpd']
             vpd_sigma = vpd_vals.std()
             sm_sigma = b_slice['sm_rz_m3m3'].std()
-            tmax_sigma = b_slice['tmean_c'].std()
+            tmax_sigma = b_slice['tmax_c'].std()
             pet_sigma = b_slice['pet_mm'].std()
             taluka_params['stats'][f'd{d}'] = {
                 'vpd_mu': float(vpd_vals.mean()),
                 'vpd_sigma': float(vpd_sigma) if pd.notna(vpd_sigma) and vpd_sigma > 0 else 1.0,
                 'sm_mu': float(b_slice['sm_rz_m3m3'].mean()),
-                'sm_sigma': float(sm_sigma) if pd.notna(sm_sigma) and sm_sigma > 0 else 1.0,
-                'tmax_mu': float(b_slice['tmean_c'].mean()),
+                'sm_sigma': float(max(sm_sigma, 0.01)) if pd.notna(sm_sigma) and sm_sigma > 0 else 1.0,
+                'tmax_mu': float(b_slice['tmax_c'].mean()),
                 'tmax_sigma': float(tmax_sigma) if pd.notna(tmax_sigma) and tmax_sigma > 0 else 1.0,
                 'pet_mu': float(b_slice['pet_mm'].mean()),
                 'pet_sigma': float(pet_sigma) if pd.notna(pet_sigma) and pet_sigma > 0 else 1.0,
             }
+            vb_slice = vci_baseline[vci_baseline['dekad_of_year'] == d]
             taluka_params['vci'][f'd{d}'] = {
-                'min': float(b_slice['ndvi_cropland'].min()),
-                'max': float(b_slice['ndvi_cropland'].max()),
+                'min': float(vb_slice['ndvi_fill'].min()),
+                'max': float(vb_slice['ndvi_fill'].max()),
             }
 
         climatology_registry[taluka] = taluka_params
@@ -147,21 +152,23 @@ def build_features():
         group['spei_1m'] = group.apply(lambda r: safe_compute_spei(r, 'wb_3d', '1m'), axis=1)
         group['spei_3m'] = group.apply(lambda r: safe_compute_spei(r, 'wb_9d', '3m'), axis=1)
 
-        def z_score(row, var):
-            val = row[var]
+        def z_score(row, col, stat_prefix):
+            val = row[col]
             if pd.isna(val):
                 return np.nan
-            stats = taluka_params['stats'].get(f"d{int(row['dekad_of_year'])}", {'vpd_mu': 0, 'vpd_sigma': 1})
-            mu, sigma = stats.get(f'{var}_mu', 0), stats.get(f'{var}_sigma', 1)
+            stats = taluka_params['stats'].get(f"d{int(row['dekad_of_year'])}")
+            if stats is None:
+                return np.nan
+            mu, sigma = stats.get(f'{stat_prefix}_mu'), stats.get(f'{stat_prefix}_sigma')
             return (val - mu) / sigma if not (pd.isna(mu) or pd.isna(sigma) or sigma == 0) else np.nan
 
-        group['vpd_z_t'] = group.apply(lambda r: z_score(r, 'vpd'), axis=1)
-        group['sma_t'] = group.apply(lambda r: z_score(r, 'sm_rz_m3m3'), axis=1)
-        group['tmax_anom_t'] = group.apply(lambda r: z_score(r, 'tmean_c'), axis=1)
-        group['pet_anom_t'] = group.apply(lambda r: z_score(r, 'pet_mm'), axis=1)
+        group['vpd_z_t'] = group.apply(lambda r: z_score(r, 'vpd', 'vpd'), axis=1)
+        group['sma_t'] = group.apply(lambda r: z_score(r, 'sm_rz_m3m3', 'sm'), axis=1).clip(-CLIP_Z, CLIP_Z)
+        group['tmax_anom_t'] = group.apply(lambda r: z_score(r, 'tmax_c', 'tmax'), axis=1)
+        group['pet_anom_t'] = group.apply(lambda r: z_score(r, 'pet_mm', 'pet'), axis=1)
 
         def apply_vci(row):
-            val = row['ndvi_cropland']
+            val = row['ndvi_fill']
             if pd.isna(val):
                 return np.nan
             bounds = taluka_params['vci'].get(f"d{int(row['dekad_of_year'])}", {'min': 0, 'max': 1})
@@ -183,9 +190,9 @@ def build_features():
         group['sm_deficit_x_vpd'] = (-group['sma_t']) * group['vpd_z_t']
         group['vpd_z_lag1'] = group['vpd_z_t'].shift(1)
         group['vpd_z_delta'] = group['vpd_z_t'].diff()
-        group['dry_days_t'] = (group['rain_mm'] < 2.5).astype(int)
+        group['dry_days_t'] = group['dry_days'].astype(float)
         group['dry_days_3d_sum'] = group['dry_days_t'].rolling(3).sum()
-        group['max_dry_spell_t'] = group['dry_days_t'].rolling(3).max()
+        group['max_dry_spell_t'] = group['max_dry_spell_days'].astype(float)
         group['vci_lag1'] = group['vci_t'].shift(1)
         group['delta_vci'] = group['vci_t'].diff()
         group['oni_t'] = group['oni_nino34']
@@ -195,7 +202,7 @@ def build_features():
         group['iod_lag3'] = group['iod_dmi'].shift(3)
         group['dekad_sin'] = np.sin(2 * np.pi * group['dekad_of_year'] / 36)
         group['dekad_cos'] = np.cos(2 * np.pi * group['dekad_of_year'] / 36)
-        group['cropland_pct'] = 0.65
+        group['cropland_pct'] = group['cropland_pct'].astype(float) / 100.0
 
         ml_features = [
             'spi_1m', 'spi_3m', 'spei_1m', 'spei_3m', 'spei_1m_lag1', 'spei_1m_lag2', 'delta_spei_1m', 'water_balance_3d',

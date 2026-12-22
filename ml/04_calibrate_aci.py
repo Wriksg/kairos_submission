@@ -17,10 +17,14 @@ def calibrate_horizon(df_base, horizon_name, target_col, shift_steps, extra_drop
     print(f"\n--- Calibrating Closed-Loop Signed CQR-ACI: {horizon_name} ---")
     df = df_base.sort_values(["taluka_id", "year", "dekad_of_year"]).reset_index(drop=True)
     df["target"] = df.groupby("taluka_id")[target_col].shift(-shift_steps)
+    df["target_year"] = df.groupby("taluka_id")["year"].shift(-shift_steps)
+    # Prevent 2016 val/calib rows from pulling targets from 2017+
+    bleed_mask = (df["year"] <= 2016) & (df["target_year"].isna() | (df["target_year"] > 2016))
+    df.loc[bleed_mask, "target"] = np.nan
     df = df[(df["year"] >= 2014) & (df["year"] <= 2023)].dropna(subset=["target"]).copy()
     df = df.sort_values(["year", "dekad_of_year", "taluka_id"]).reset_index(drop=True)
 
-    exclude = ["taluka_id", "year", "dekad_of_year", "target"] + extra_drop
+    exclude = ["taluka_id", "year", "dekad_of_year", "target", "target_year"] + extra_drop
     features = [c for c in df.columns if c not in exclude]
 
     m05 = xgb.XGBRegressor(); m05.load_model(f"ml/artifacts/{horizon_name}/xgb_q05.ubj")
@@ -42,7 +46,7 @@ def calibrate_horizon(df_base, horizon_name, target_col, shift_steps, extra_drop
     aci_covered = e_signed <= q_hat_row
 
     res = pd.DataFrame({"year": df["year"].values, "static": static_covered, "aci": aci_covered})
-    calib_mask = df["year"].values <= 2016
+    calib_mask = (df["year"].values <= 2016) & (df["target_year"].values <= 2016)
     test_mask = df["year"].values >= 2017
     d18 = res[res["year"] == 2018]
     w20 = res[res["year"].isin([2020, 2021])]
