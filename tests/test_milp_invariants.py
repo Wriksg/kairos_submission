@@ -334,3 +334,113 @@ def test_gross_storage_subtracts_dead_storage_but_live_does_not():
         gross_prob.resolved_v_daily_avail_kl(),
         np.array([0.0]),
     )
+
+
+def test_verified_live_storage_loader_reads_six_reservoirs(tmp_path):
+    import json
+
+    observations = [
+        {"reservoir_id": "RES_JAY", "live_storage_mcm": 1138.54,
+         "unit": "MCM", "verification_status": "VERIFIED"},
+        {"reservoir_id": "RES_YEL", "live_storage_mcm": 319.22,
+         "unit": "MCM", "verification_status": "VERIFIED"},
+        {"reservoir_id": "RES_MAJ", "live_storage_mcm": 32.70,
+         "unit": "MCM", "verification_status": "VERIFIED"},
+        {"reservoir_id": "RES_MAN", "live_storage_mcm": 0.76,
+         "unit": "MCM", "verification_status": "VERIFIED"},
+        {"reservoir_id": "RES_TER", "live_storage_mcm": 10.74,
+         "unit": "MCM", "verification_status": "VERIFIED"},
+        {"reservoir_id": "RES_VIS", "live_storage_mcm": 34.63,
+         "unit": "MCM", "verification_status": "VERIFIED"},
+    ]
+
+    path = tmp_path / "storage.json"
+    path.write_text(json.dumps({"observations": observations}), encoding="utf-8")
+
+    result = m.load_verified_live_storage_mcm(path)
+
+    assert len(result) == 6
+    assert result["RES_JAY"] == 1138.54
+    assert result["RES_VIS"] == 34.63
+
+
+def test_verified_live_storage_loader_ignores_unverified_observations(tmp_path):
+    import json
+
+    observations = [
+        {"reservoir_id": "RES_JAY", "live_storage_mcm": 100.0,
+         "unit": "MCM", "verification_status": "VERIFIED"},
+        {"reservoir_id": "RES_VIS", "live_storage_mcm": 50.0,
+         "unit": "MCM", "verification_status": "UNVERIFIED"},
+    ]
+
+    path = tmp_path / "storage.json"
+    path.write_text(json.dumps({"observations": observations}), encoding="utf-8")
+
+    result = m.load_verified_live_storage_mcm(path)
+
+    assert result == {"RES_JAY": 100.0}
+    assert "RES_VIS" not in result
+
+
+def test_verified_live_storage_loader_rejects_duplicate_ids(tmp_path):
+    import json
+    import pytest
+
+    observation = {
+        "reservoir_id": "RES_JAY",
+        "live_storage_mcm": 100.0,
+        "unit": "MCM",
+        "verification_status": "VERIFIED",
+    }
+
+    path = tmp_path / "storage.json"
+    path.write_text(
+        json.dumps({"observations": [observation, observation]}),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Duplicate"):
+        m.load_verified_live_storage_mcm(path)
+
+
+def test_verified_live_storage_loader_rejects_unsupported_units(tmp_path):
+    import json
+    import pytest
+
+    path = tmp_path / "storage.json"
+    path.write_text(
+        json.dumps({
+            "observations": [{
+                "reservoir_id": "RES_JAY",
+                "live_storage_mcm": 100.0,
+                "unit": "KL",
+                "verification_status": "VERIFIED",
+            }]
+        }),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Unsupported storage unit"):
+        m.load_verified_live_storage_mcm(path)
+
+
+def test_verified_live_storage_loader_rejects_negative_storage(tmp_path):
+    import json
+    import pytest
+
+    path = tmp_path / "storage.json"
+    path.write_text(
+        json.dumps({
+            "observations": [{
+                "reservoir_id": "RES_JAY",
+                "live_storage_mcm": -10.0,
+                "unit": "MCM",
+                "verification_status": "VERIFIED",
+            }]
+        }),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="Invalid live storage"):
+        m.load_verified_live_storage_mcm(path)
