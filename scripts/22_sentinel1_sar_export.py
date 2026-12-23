@@ -52,19 +52,17 @@ def get_dekad_range(year, month, dekad):
 S1 = ee.ImageCollection("COPERNICUS/S1_GRD") \
     .filter(ee.Filter.eq("instrumentMode", "IW")) \
     .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VV")) \
-    .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH"))
+    .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH")) \
+    .filterBounds(talukas.geometry())
 
 def extract_dekad_sar(year, month, dekad):
     start, end = get_dekad_range(year, month, dekad)
 
-    # Widen window symmetrically (lesson learned from Part 5): Sentinel-1's
-    # 6-12 day revisit cycle doesn't always land a scene exactly inside a
-    # 10-day dekad, so search +-6 days with causality enforced afterward.
+    # Causal trailing window: 8 days before dekad start through
+    # the exact dekad end timestamp (inclusive).
     search_start = start.advance(-8, "day")
-    search_end = end.advance(8, "day")
-    s1_window = S1.filterDate(search_start, search_end).filter(
-        ee.Filter.lte("system:time_start", end.millis())
-    )
+    search_end = end.advance(1, "millisecond")
+    s1_window = S1.filterDate(search_start, search_end)
 
     collection_size = s1_window.size()
 
@@ -94,10 +92,19 @@ def extract_dekad_sar(year, month, dekad):
         tileScale=4
     )
 
-    return reduced.map(lambda f: f.set({
-        "year": year, "month": month, "dekad": dekad,
-        "post_2015_diagnostic": True
-    }))
+    def add_provenance(f):
+        local_scenes = s1_window.filterBounds(f.geometry())
+        return f.set({
+            "year": year,
+            "month": month,
+            "dekad": dekad,
+            "post_2015_diagnostic": True,
+            "scene_count": local_scenes.size(),
+            "window_start": search_start.format("YYYY-MM-dd"),
+            "window_end_inclusive": end.format("YYYY-MM-dd")
+        })
+
+    return reduced.map(add_provenance)
 
 # ---------------------------------------------------------
 # 5. Build one year's full 36-dekad FeatureCollection
