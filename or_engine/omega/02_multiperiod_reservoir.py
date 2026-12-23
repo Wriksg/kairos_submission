@@ -122,7 +122,7 @@ def load_marathwada_reservoir_inputs(
         initial_storage[i] = float(obs["live_storage_mcm"])
         design = float(obs.get("reported_design_live_storage_mcm") or meta.get("designed_live_storage_mcm") or 0.0)
         design_live[i] = design
-        dead_stock[i] = round(design * 0.05, 4)
+        dead_stock[i] = round(min(design * 0.05, initial_storage[i]), 4)
         statuses.append(str(obs.get("verification_status", "UNVERIFIED")))
 
     round_trip_hours = np.full((num_r, num_j), 6.0, dtype=float)
@@ -241,9 +241,11 @@ def simulate_multiperiod_reservoir(
                         used_hours += alloc_trips * rt_h
                         remaining_demand[j] = max(0.0, remaining_demand[j] - alloc_trips * inp.tanker_capacity_mcm)
 
-            next_s = projected_s - used_trips * inp.tanker_capacity_mcm
-            if next_s < float(inp.dead_stock_mcm[r]) - 1e-9:
+            raw_next_s = projected_s - used_trips * inp.tanker_capacity_mcm
+            floor_guard = float(inp.dead_stock_mcm[r])
+            if raw_next_s < floor_guard - 1e-9:
                 dead_breaches += 1
+            next_s = max(raw_next_s, floor_guard) if reserve_before_dead_stock else raw_next_s
             if reserve_before_dead_stock and next_s < floor_r - 1e-9:
                 floor_breaches += 1
 
