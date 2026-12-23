@@ -730,3 +730,44 @@ def solve_with_sensitivity(
             "route_shifts": route_shifts,
         },
     }
+
+
+def dispatch_relief_problem(
+    prob: DispatchProblem,
+    *,
+    mode: str = "v3.1",
+    omega_problem: Any | None = None,
+    allow_synthetic_scenarios: bool = False,
+) -> dict[str, Any]:
+    if mode == "v3.1":
+        sol = solve_relief_dispatch(prob)
+        return {**sol, "solver_mode": "v3.1"}
+
+    if mode != "omega_dro":
+        raise ValueError(f"Unsupported solver mode: {mode!r}")
+
+    if omega_problem is None:
+        raise ValueError("omega_problem is required when mode='omega_dro'")
+
+    if getattr(omega_problem, "base", None) is not prob:
+        raise ValueError("omega_problem.base must reference the exact DispatchProblem instance")
+
+    if allow_synthetic_scenarios or getattr(omega_problem, "allow_synthetic_scenarios", False):
+        raise ValueError("Synthetic scenarios are disallowed in production omega_dro mode")
+
+    if getattr(omega_problem, "fleet_size", 0) <= 0:
+        raise ValueError("omega_problem.fleet_size must be positive")
+
+    if getattr(omega_problem, "max_trips_per_tanker", 0) <= 0:
+        raise ValueError("omega_problem.max_trips_per_tanker must be positive")
+
+    from or_engine.omega.two_stage_dro_cvar import solve_two_stage_dro_cvar
+
+    omega_sol = solve_two_stage_dro_cvar(omega_problem)
+    if omega_sol.get("scenarios_are_synthetic", False):
+        raise ValueError("Omega solver returned synthetic scenarios in production mode")
+
+    return {
+        **omega_sol,
+        "solver_mode": "omega_dro",
+    }
