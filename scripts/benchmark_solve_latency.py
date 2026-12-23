@@ -16,7 +16,7 @@ from backend.milp_optimizer import DispatchProblem, solve_relief_dispatch
 
 RESERVOIR_JSON = "data/processed/reservoirs_marathwada.json"
 TALUKA_CSV = "data/processed/taluka_static_metadata.csv"
-ROAD_MATRIX_CSV = "data/processed/reservoir_road_matrix_v1_standin.csv"
+ROAD_MATRIX_CSV = "data/processed/reservoir_road_matrix.csv"
 
 N_RUNS = 50
 LATENCY_LIMIT_MS = 400.0
@@ -28,28 +28,100 @@ def load_reservoirs():
         data = json.load(f)
     reservoirs = data["reservoirs"]
     reservoir_ids = [r["reservoir_id"] for r in reservoirs]
-    reservoir_cap_kl_placeholder = np.full(len(reservoir_ids), 1_000_000.0)
-    return reservoir_ids, reservoir_cap_kl_placeholder
+
+    # Static design live capacity, converted from MCM to kL.
+    reservoir_cap_kl = np.array([
+        float(r["designed_live_storage_mcm"]) * 1e6
+        for r in reservoirs
+    ], dtype=float)
+
+    if np.any(~np.isfinite(reservoir_cap_kl)) or np.any(reservoir_cap_kl <= 0):
+        raise ValueError("Invalid reservoir design capacities")
+
+    return reservoir_ids, reservoir_cap_kl
 
 
 def load_talukas():
     df = pd.read_csv(TALUKA_CSV, comment="#")
+    required = {"taluka_id", "population_total", "cropland_km2"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"Missing taluka metadata columns: {sorted(missing)}")
+
     taluka_ids = df["taluka_id"].tolist()
-    rural_population_standin = df["rural_population_STANDIN"].to_numpy(dtype=float)
-    rainfed_cropland_km2_standin = df["rainfed_cropland_km2_STANDIN"].to_numpy(dtype=float)
+
+    # Explicit synthetic stand-ins: these are NOT verified rural population
+    # or rainfed-cropland measurements.
+    rural_population_standin = df["population_total"].to_numpy(dtype=float)
+    rainfed_cropland_km2_standin = df["cropland_km2"].to_numpy(dtype=float)
+
+    if np.any(~np.isfinite(rural_population_standin)) or np.any(rural_population_standin < 0):
+        raise ValueError("Invalid population stand-in values")
+    if np.any(~np.isfinite(rainfed_cropland_km2_standin)) or np.any(rainfed_cropland_km2_standin < 0):
+        raise ValueError("Invalid cropland stand-in values")
+
     return taluka_ids, rural_population_standin, rainfed_cropland_km2_standin
 
 
 def load_road_matrix(reservoir_ids, taluka_ids):
     df = pd.read_csv(ROAD_MATRIX_CSV)
+
+    required = {"reservoir_id", "taluka_id", "distance_km"}
+    missing = required - set(df.columns)
+    if missing:
+        raise ValueError(f"Missing road matrix columns: {sorted(missing)}")
+
+    # Explicit mapping from road-matrix names to optimizer reservoir IDs.
+    road_id_to_optimizer_id = {
+        "jayakwadi": "RES_JAY",
+        "yeldari": "RES_YEL",
+        "majalgaon": "RES_MAJ",
+        "manjara": "RES_MAN",
+        "lower_terna": "RES_TER",
+        "vishnupuri": "RES_VIS",
+    }
+
+    df["optimizer_reservoir_id"] = (
+        df["reservoir_id"].astype(str).str.strip().str.lower()
+        .map(road_id_to_optimizer_id)
+    )
+
+    if df["optimizer_reservoir_id"].isna().any():
+        unknown = sorted(df.loc[
+            df["optimizer_reservoir_id"].isna(), "reservoir_id"
+        ].unique().tolist())
+        raise ValueError(f"Unknown road-matrix reservoir IDs: {unknown}")
+
     r_index = {rid: i for i, rid in enumerate(reservoir_ids)}
     t_index = {tid: j for j, tid in enumerate(taluka_ids)}
     mat = np.full((len(reservoir_ids), len(taluka_ids)), np.nan)
+
     for _, row in df.iterrows():
-        r, t = row["reservoir_id"], row["taluka_id"]
-        if r in r_index and t in t_index and pd.notna(row["road_distance_km"]):
-            mat[r_index[r], t_index[t]] = float(row["road_distance_km"])
-    mat = np.where(np.isnan(mat), 500.0, mat)
+        r = row["optimizer_reservoir_id"]
+        t = row["taluka_id"]
+
+        if r not in r_index or t not in t_index:
+            continue
+
+        if pd.isna(row["distance_km"]):
+            raise ValueError(f"Missing road distance for {r}, {t}")
+
+        i, j = r_index[r], t_index[t]
+        if not np.isnan(mat[i, j]):
+            raise ValueError(f"Duplicate road-matrix pair: {r}, {t}")
+
+        mat[i, j] = float(row["distance_km"])
+
+    if np.isnan(mat).any():
+        missing_pairs = np.argwhere(np.isnan(mat))
+        raise ValueError(
+            f"Road matrix incomplete: {len(missing_pairs)} pairs missing"
+        )
+
+    if np.any(~np.isfinite(mat)) or np.any(mat <= 0):
+        raise ValueError("Road distances must be finite and positive")
+
+    print(f"Verified road matrix: {mat.size} / {mat.size} pairs matched.")
     return mat
 
 
@@ -99,11 +171,25 @@ def run_benchmark(prob, n_runs, label):
     print(f"\n=== {label}: running {n_runs} solves ===")
     for i in range(n_runs):
         t0 = time.perf_counter()
-        solve_relief_dispatch(prob)
+        result = solve_relief_dispatch(prob)
         t1 = time.perf_counter()
         elapsed_ms = (t1 - t0) * 1000.0
+
+        if result.get("success") is not True:
+            raise RuntimeError(
+                f"{label} run {i+1}: MILP did not report success: "
+                f"{result.get('status')}"
+            )
+
+        trips = float(result.get("total_trips", 0.0))
+        if trips <= 0:
+            raise RuntimeError(
+                f"{label} run {i+1}: zero tanker dispatch; "
+                "benchmark cannot count this as a meaningful solve."
+            )
+
         times_ms.append(elapsed_ms)
-        print(f"  run {i+1:02d}: {elapsed_ms:.2f} ms")
+        print(f"  run {i+1:02d}: {elapsed_ms:.2f} ms | trips={trips:.0f}")
 
     p95 = percentile(times_ms, 95)
     over_limit = sum(1 for t in times_ms if t > LATENCY_LIMIT_MS)

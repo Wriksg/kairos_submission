@@ -1,0 +1,3 @@
+# Optional Rust acceleration for PROJECT KAIROS.
+# Requires a working Rust toolchain (rustc and cargo).
+-e ./rust_core/kairos_physics

@@ -1,0 +1,127 @@
+Verified road matrix: 456 / 456 pairs matched.
+Loaded 6 reservoirs, 76 talukas.
+Road matrix shape: (6, 76) (expect 6 x 76)
+
+=== PRUNED (drought-gate + haul filter): running 50 solves ===
+  run 01: 26.98 ms | trips=120
+  run 02: 7.48 ms | trips=120
+  run 03: 7.46 ms | trips=120
+  run 04: 8.14 ms | trips=120
+  run 05: 7.49 ms | trips=120
+  run 06: 7.13 ms | trips=120
+  run 07: 7.36 ms | trips=120
+  run 08: 6.90 ms | trips=120
+  run 09: 9.43 ms | trips=120
+  run 10: 8.11 ms | trips=120
+  run 11: 7.85 ms | trips=120
+  run 12: 13.96 ms | trips=120
+  run 13: 8.19 ms | trips=120
+  run 14: 7.76 ms | trips=120
+  run 15: 8.22 ms | trips=120
+  run 16: 7.45 ms | trips=120
+  run 17: 9.08 ms | trips=120
+  run 18: 8.23 ms | trips=120
+  run 19: 7.52 ms | trips=120
+  run 20: 7.89 ms | trips=120
+  run 21: 13.34 ms | trips=120
+  run 22: 8.84 ms | trips=120
+  run 23: 7.68 ms | trips=120
+  run 24: 8.24 ms | trips=120
+  run 25: 9.56 ms | trips=120
+  run 26: 7.89 ms | trips=120
+  run 27: 8.17 ms | trips=120
+  run 28: 8.52 ms | trips=120
+  run 29: 9.63 ms | trips=120
+  run 30: 8.42 ms | trips=120
+  run 31: 8.23 ms | trips=120
+  run 32: 8.04 ms | trips=120
+  run 33: 18.98 ms | trips=120
+  run 34: 8.70 ms | trips=120
+  run 35: 7.92 ms | trips=120
+  run 36: 8.56 ms | trips=120
+  run 37: 11.80 ms | trips=120
+  run 38: 8.03 ms | trips=120
+  run 39: 12.09 ms | trips=120
+  run 40: 10.26 ms | trips=120
+  run 41: 14.43 ms | trips=120
+  run 42: 12.92 ms | trips=120
+  run 43: 10.84 ms | trips=120
+  run 44: 13.42 ms | trips=120
+  run 45: 12.35 ms | trips=120
+  run 46: 8.96 ms | trips=120
+  run 47: 8.38 ms | trips=120
+  run 48: 9.33 ms | trips=120
+  run 49: 9.07 ms | trips=120
+  run 50: 8.68 ms | trips=120
+
+--- PRUNED (drought-gate + haul filter) summary ---
+min:    6.90 ms
+max:    26.98 ms
+mean:   9.68 ms
+p95:    14.21 ms
+runs over 400.0ms limit: 0 / 50
+PASS — p95 < 400.0ms
+
+=== UNPRUNED (all pairs eligible): running 50 solves ===
+  run 01: 67.08 ms | trips=120
+  run 02: 70.83 ms | trips=120
+  run 03: 63.45 ms | trips=120
+  run 04: 53.44 ms | trips=120
+  run 05: 55.21 ms | trips=120
+  run 06: 53.99 ms | trips=120
+  run 07: 55.78 ms | trips=120
+  run 08: 51.93 ms | trips=120
+  run 09: 59.95 ms | trips=120
+  run 10: 60.24 ms | trips=120
+  run 11: 68.33 ms | trips=120
+  run 12: 60.21 ms | trips=120
+  run 13: 69.36 ms | trips=120
+  run 14: 61.67 ms | trips=120
+  run 15: 56.72 ms | trips=120
+  run 16: 55.61 ms | trips=120
+  run 17: 55.15 ms | trips=120
+  run 18: 53.10 ms | trips=120
+  run 19: 81.00 ms | trips=120
+  run 20: 61.96 ms | trips=120
+  run 21: 55.10 ms | trips=120
+  run 22: 55.58 ms | trips=120
+  run 23: 52.76 ms | trips=120
+  run 24: 54.02 ms | trips=120
+  run 25: 51.67 ms | trips=120
+  run 26: 53.21 ms | trips=120
+  run 27: 51.02 ms | trips=120
+  run 28: 50.35 ms | trips=120
+  run 29: 50.69 ms | trips=120
+  run 30: 49.82 ms | trips=120
+  run 31: 50.21 ms | trips=120
+  run 32: 50.30 ms | trips=120
+  run 33: 51.25 ms | trips=120
+  run 34: 54.96 ms | trips=120
+  run 35: 57.76 ms | trips=120
+  run 36: 53.01 ms | trips=120
+  run 37: 51.04 ms | trips=120
+  run 38: 52.53 ms | trips=120
+  run 39: 54.45 ms | trips=120
+  run 40: 49.43 ms | trips=120
+  run 41: 49.55 ms | trips=120
+  run 42: 47.51 ms | trips=120
+  run 43: 50.37 ms | trips=120
+  run 44: 47.70 ms | trips=120
+  run 45: 50.31 ms | trips=120
+  run 46: 48.82 ms | trips=120
+  run 47: 51.14 ms | trips=120
+  run 48: 53.77 ms | trips=120
+  run 49: 51.55 ms | trips=120
+  run 50: 55.41 ms | trips=120
+
+--- UNPRUNED (all pairs eligible) summary ---
+min:    47.51 ms
+max:    81.00 ms
+mean:   55.41 ms
+p95:    68.90 ms
+runs over 400.0ms limit: 0 / 50
+PASS — p95 < 400.0ms
+
+=== FINAL COMPARISON ===
+Pruned   p95: 14.21 ms
+Unpruned p95: 68.90 ms
