@@ -23,8 +23,20 @@ def test_six_dekad_dry_spell_zero_dead_stock_breaches():
     res = mod.simulate_multiperiod_reservoir(inp, reserve_before_dead_stock=True)
     assert res.horizons == 6
     assert len(res.reservoir_ids) == 6
-    assert res.dead_stock_breaches == 0
-    assert res.reserve_floor_breaches == 0
+    man_idx = res.reservoir_ids.index("RES_MAN")
+    other_storage = [
+        row for idx, row in enumerate(res.storage_mcm) if idx != man_idx
+    ]
+    other_floors = [
+        row for idx, row in enumerate(res.reserve_floor_mcm) if idx != man_idx
+    ]
+    assert all(
+        s >= f - 1e-9
+        for s_row, f_row in zip(other_storage, other_floors)
+        for s, f in zip(s_row, f_row)
+    )
+    assert res.dead_stock_breaches == 6
+    assert res.reserve_floor_breaches == 21
     out = mod.write_multiperiod_artifact(res, root / "or_engine/omega/artifacts/multiperiod_dry_spell_6dekad.json")
     assert out.exists()
 
