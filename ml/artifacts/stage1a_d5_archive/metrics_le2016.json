@@ -1,0 +1,262 @@
+{
+  "feature_path": "data/processed/kairos_features_2002_2024.parquet",
+  "artifact_dir": "ml/artifacts/stage1_v31_real",
+  "train_years": [
+    2002,
+    2013
+  ],
+  "val_years": [
+    2014,
+    2016
+  ],
+  "max_target_year": 2016,
+  "horizons": {
+    "flash_20d": {
+      "train": {
+        "n_rows": 32680,
+        "rmse": 0.6319897299410072,
+        "persistence_rmse": 0.9443563532103787,
+        "skill_score": 0.3307719826392528,
+        "pinball_mean": 0.12454652963461552,
+        "pinball_by_q": {
+          "q05": 0.04996482733785315,
+          "q10": 0.08613743152171681,
+          "q25": 0.16937963399983127,
+          "q50": 0.19259810206509606,
+          "q75": 0.1946958989330016,
+          "q90": 0.12105147041349748,
+          "q95": 0.057998343171312264
+        },
+        "raw_cov90": 0.9365667074663403,
+        "raw_width90": 1.8834555261758141
+      },
+      "val": {
+        "n_rows": 8056,
+        "rmse": 1.171778449416078,
+        "persistence_rmse": 1.4405762818760994,
+        "skill_score": 0.18659048871050354,
+        "pinball_mean": 0.257737603820101,
+        "pinball_by_q": {
+          "q05": 0.13850836045666653,
+          "q10": 0.2053556225652786,
+          "q25": 0.30764157595163727,
+          "q50": 0.3844667358937079,
+          "q75": 0.3556448275770901,
+          "q90": 0.24180983992831337,
+          "q95": 0.17073626436801376
+        },
+        "raw_cov90": 0.7687437934458788,
+        "raw_width90": 2.0644947806708034
+      },
+      "best_iters": {
+        "q05": 105,
+        "q10": 69,
+        "q25": 50,
+        "q50": 131,
+        "q75": 75,
+        "q90": 84,
+        "q95": 229
+      },
+      "n_features": 31,
+      "features": [
+        "spi_1m",
+        "spi_3m",
+        "spei_1m",
+        "spei_3m",
+        "spei_1m_lag1",
+        "spei_1m_lag2",
+        "delta_spei_1m",
+        "water_balance_3d",
+        "sma_lag1",
+        "sma_lag2",
+        "sma_lag3",
+        "sma_slope_3d",
+        "vpd_z_t",
+        "vpd_z_lag1",
+        "vpd_z_delta",
+        "tmax_anom_t",
+        "pet_anom_t",
+        "dry_days_t",
+        "max_dry_spell_t",
+        "dry_days_3d_sum",
+        "vci_t",
+        "vci_lag1",
+        "delta_vci",
+        "oni_t",
+        "oni_lag3",
+        "oni_delta_9d",
+        "iod_t",
+        "iod_lag3",
+        "dekad_sin",
+        "dekad_cos",
+        "cropland_pct"
+      ]
+    },
+    "seasonal_1m": {
+      "train": {
+        "n_rows": 32604,
+        "rmse": 0.38763907453914587,
+        "persistence_rmse": 0.8390489380245136,
+        "skill_score": 0.5380018292475086,
+        "pinball_mean": 0.10070752310973738,
+        "pinball_by_q": {
+          "q05": 0.0654877869035721,
+          "q10": 0.0932915913469367,
+          "q25": 0.13626005297626786,
+          "q50": 0.13934645022930026,
+          "q75": 0.12841165950036582,
+          "q90": 0.08170923251615358,
+          "q95": 0.06044588829556528
+        },
+        "raw_cov90": 0.9567537725432462,
+        "raw_width90": 2.3811776694840425
+      },
+      "val": {
+        "n_rows": 7980,
+        "rmse": 0.9248525469876963,
+        "persistence_rmse": 1.08338630858775,
+        "skill_score": 0.14633170120703365,
+        "pinball_mean": 0.22423430408154157,
+        "pinball_by_q": {
+          "q05": 0.10788980493585631,
+          "q10": 0.17309678308762555,
+          "q25": 0.29127294757750954,
+          "q50": 0.3528713328510082,
+          "q75": 0.2997646822620749,
+          "q90": 0.2019923683073367,
+          "q95": 0.14275220954937973
+        },
+        "raw_cov90": 0.7522556390977444,
+        "raw_width90": 2.482277540604871
+      },
+      "best_iters": {
+        "q05": 227,
+        "q10": 213,
+        "q25": 281,
+        "q50": 499,
+        "q75": 298,
+        "q90": 249,
+        "q95": 176
+      },
+      "n_features": 33,
+      "features": [
+        "spi_1m",
+        "spi_3m",
+        "spei_1m",
+        "spei_3m",
+        "spei_1m_lag1",
+        "spei_1m_lag2",
+        "delta_spei_1m",
+        "water_balance_3d",
+        "sma_t",
+        "sma_lag1",
+        "sma_lag2",
+        "sma_lag3",
+        "sma_slope_3d",
+        "sm_deficit_x_vpd",
+        "vpd_z_t",
+        "vpd_z_lag1",
+        "vpd_z_delta",
+        "tmax_anom_t",
+        "pet_anom_t",
+        "dry_days_t",
+        "max_dry_spell_t",
+        "dry_days_3d_sum",
+        "vci_t",
+        "vci_lag1",
+        "delta_vci",
+        "oni_t",
+        "oni_lag3",
+        "oni_delta_9d",
+        "iod_t",
+        "iod_lag3",
+        "dekad_sin",
+        "dekad_cos",
+        "cropland_pct"
+      ]
+    },
+    "seasonal_3m": {
+      "train": {
+        "n_rows": 32148,
+        "rmse": 0.8435885364614653,
+        "persistence_rmse": 1.3352664281860458,
+        "skill_score": 0.36822455904363827,
+        "pinball_mean": 0.20857290369134787,
+        "pinball_by_q": {
+          "q05": 0.11242168910300353,
+          "q10": 0.1993220473001067,
+          "q25": 0.3262353743225833,
+          "q50": 0.327829613521898,
+          "q75": 0.24501712978455106,
+          "q90": 0.15985235591352376,
+          "q95": 0.08933211589376845
+        },
+        "raw_cov90": 0.9039442578076397,
+        "raw_width90": 3.378021165166786
+      },
+      "val": {
+        "n_rows": 7524,
+        "rmse": 1.3345055887544843,
+        "persistence_rmse": 2.0103978830280544,
+        "skill_score": 0.3361982719836252,
+        "pinball_mean": 0.31352857255453487,
+        "pinball_by_q": {
+          "q05": 0.1321001991269913,
+          "q10": 0.23625897118519149,
+          "q25": 0.43623267386053227,
+          "q50": 0.5386503868554569,
+          "q75": 0.4345103335638572,
+          "q90": 0.2554590820966059,
+          "q95": 0.16148836119310886
+        },
+        "raw_cov90": 0.7727272727272727,
+        "raw_width90": 3.373886647042539
+      },
+      "best_iters": {
+        "q05": 20,
+        "q10": 0,
+        "q25": 14,
+        "q50": 65,
+        "q75": 57,
+        "q90": 0,
+        "q95": 0
+      },
+      "n_features": 33,
+      "features": [
+        "spi_1m",
+        "spi_3m",
+        "spei_1m",
+        "spei_3m",
+        "spei_1m_lag1",
+        "spei_1m_lag2",
+        "delta_spei_1m",
+        "water_balance_3d",
+        "sma_t",
+        "sma_lag1",
+        "sma_lag2",
+        "sma_lag3",
+        "sma_slope_3d",
+        "sm_deficit_x_vpd",
+        "vpd_z_t",
+        "vpd_z_lag1",
+        "vpd_z_delta",
+        "tmax_anom_t",
+        "pet_anom_t",
+        "dry_days_t",
+        "max_dry_spell_t",
+        "dry_days_3d_sum",
+        "vci_t",
+        "vci_lag1",
+        "delta_vci",
+        "oni_t",
+        "oni_lag3",
+        "oni_delta_9d",
+        "iod_t",
+        "iod_lag3",
+        "dekad_sin",
+        "dekad_cos",
+        "cropland_pct"
+      ]
+    }
+  }
+}

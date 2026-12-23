@@ -44,3 +44,8 @@ data/processed/sentinel1_sar_combined.csv
 drive-download-20261219T182143Z-1-001.zip
 *.pyc
 >>>>>>> upstream/main
+
+# Archived / rejected ML experiment binary weights (keep JSON/Markdown evidence tracked)
+ml/artifacts/stage1a_d5_archive/**/*.ubj
+ml/artifacts/stage2_rough_paths/**/*.ubj
+ml/artifacts/stage3_physics_residual/**/*.ubj
