@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "source_system": "Maharashtra WRD Pravah-AI daily storage report",
+  "observations": [
+    {
+      "reservoir_id": "RES_JAY",
+      "live_storage_mcm": 1138.54,
+      "unit": "MCM",
+      "observed_at": "2026-12-22T08:27:00+05:30",
+      "retrieved_at": "2026-12-22T12:09:04.054171+05:30",
+      "source_name": "Maharashtra WRD Pravah-AI daily storage report",
+      "source_url": "https://mwrdpravah.in/damsafety/control/pdfLatestReportEng",
+      "verification_status": "VERIFIED",
+      "source_page": 4,
+      "reported_design_live_storage_mcm": 2170.93
+    },
+    {
+      "reservoir_id": "RES_MAJ",
+      "live_storage_mcm": 32.7,
+      "unit": "MCM",
+      "observed_at": "2026-12-22T08:00:00+05:30",
+      "retrieved_at": "2026-12-22T12:09:04.054171+05:30",
+      "source_name": "Maharashtra WRD Pravah-AI daily storage report",
+      "source_url": "https://mwrdpravah.in/damsafety/control/pdfLatestReportEng",
+      "verification_status": "VERIFIED",
+      "source_page": 4,
+      "reported_design_live_storage_mcm": 311.34
+    },
+    {
+      "reservoir_id": "RES_MAN",
+      "live_storage_mcm": 0.76,
+      "unit": "MCM",
+      "observed_at": "2026-12-22T06:00:00+05:30",
+      "retrieved_at": "2026-12-22T12:09:04.054171+05:30",
+      "source_name": "Maharashtra WRD Pravah-AI daily storage report",
+      "source_url": "https://mwrdpravah.in/damsafety/control/pdfLatestReportEng",
+      "verification_status": "VERIFIED",
+      "source_page": 4,
+      "reported_design_live_storage_mcm": 176.96
+    },
+    {
+      "reservoir_id": "RES_TER",
+      "live_storage_mcm": 10.74,
+      "unit": "MCM",
+      "observed_at": "2026-12-21T07:50:00+05:30",
+      "retrieved_at": "2026-12-22T12:09:04.054171+05:30",
+      "source_name": "Maharashtra WRD Pravah-AI daily storage report",
+      "source_url": "https://mwrdpravah.in/damsafety/control/pdfLatestReportEng",
+      "verification_status": "VERIFIED",
+      "source_page": 5,
+      "reported_design_live_storage_mcm": 91.22
+    },
+    {
+      "reservoir_id": "RES_VIS",
+      "live_storage_mcm": 34.63,
+      "unit": "MCM",
+      "observed_at": "2026-12-22T07:18:00+05:30",
+      "retrieved_at": "2026-12-22T12:09:04.054171+05:30",
+      "source_name": "Maharashtra WRD Pravah-AI daily storage report",
+      "source_url": "https://mwrdpravah.in/damsafety/control/pdfLatestReportEng",
+      "verification_status": "VERIFIED",
+      "source_page": 5,
+      "reported_design_live_storage_mcm": 80.79
+    },
+    {
+      "reservoir_id": "RES_YEL",
+      "live_storage_mcm": 319.22,
+      "unit": "MCM",
+      "observed_at": "2026-12-22T07:12:00+05:30",
+      "retrieved_at": "2026-12-22T12:09:04.054171+05:30",
+      "source_name": "Maharashtra WRD Pravah-AI daily storage report",
+      "source_url": "https://mwrdpravah.in/damsafety/control/pdfLatestReportEng",
+      "verification_status": "VERIFIED",
+      "source_page": 4,
+      "reported_design_live_storage_mcm": 809.77
+    }
+  ]
+}

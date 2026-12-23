@@ -13,6 +13,7 @@ base = m.DispatchProblem(
     reservoir_ids=[f"RES_{i}" for i in range(R)],
     taluka_ids=[f"T{i}" for i in range(T)],
     reservoir_cap_kl=np.full(R, 100_000.0),
+    v_daily_avail_kl=np.full(R, 100_000.0),  # SYNTHETIC benchmark water availability
     demand_kl=baseline,
     road_dist_km=rng.uniform(10, 150, (R, T)),
     fuel_rate_inr_per_km=42.0,
@@ -25,6 +26,8 @@ prob = m.TwoStageDispatchProblem(
     base=base,
     demand_kl_scenarios=scen["demand_kl_standin"],
     p_omega=scen["p_omega"],
+    fleet_size=400,                 # SYNTHETIC; actual fleet count unverified
+    max_trips_per_tanker=2,         # SYNTHETIC; OSRM turnaround not integrated
 )
 
 real_milp = m.milp

@@ -48,6 +48,46 @@ def _resolve_reservoir_id(rec: dict[str, Any], idx: int) -> str:
     return mapped if mapped else f"RES_{idx}"
 
 
+def load_verified_live_storage_mcm(
+    snapshot_path: str | Path = "data/processed/reservoir_storage_current.json",
+) -> dict[str, float]:
+    """Load verified current live-storage observations in MCM by reservoir ID."""
+    path = Path(snapshot_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+
+    observations = payload.get("observations") if isinstance(payload, dict) else None
+    if not isinstance(observations, list):
+        raise ValueError("Storage snapshot must contain an observations list")
+
+    live_by_id: dict[str, float] = {}
+
+    for observation in observations:
+        if not isinstance(observation, dict):
+            raise ValueError("Invalid storage observation")
+
+        if observation.get("verification_status") != "VERIFIED":
+            continue
+
+        rid = observation.get("reservoir_id")
+        if not isinstance(rid, str) or not rid.strip():
+            raise ValueError("Verified observation is missing reservoir_id")
+        rid = rid.strip()
+
+        if rid in live_by_id:
+            raise ValueError(f"Duplicate verified observation for {rid}")
+
+        if observation.get("unit") != "MCM":
+            raise ValueError(f"Unsupported storage unit for {rid}")
+
+        value = float(observation["live_storage_mcm"])
+        if not np.isfinite(value) or value < 0:
+            raise ValueError(f"Invalid live storage value for {rid}")
+
+        live_by_id[rid] = value
+
+    return live_by_id
+
+
 def load_reservoir_catalog(
     reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
     allocation_fraction: float = 0.05,
@@ -110,11 +150,15 @@ def load_reservoir_catalog(
 def load_reservoir_daily_avail_kl(
     reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
     allocation_fraction: float = 0.05,
+    snapshot_path: str | Path = "data/processed/reservoir_storage_current.json",
 ) -> dict[str, float]:
-    """Return storage-aware daily extraction caps in kL/day by reservoir ID."""
+    """Return verified-current-storage daily extraction caps in kL/day."""
+    live_storage = load_verified_live_storage_mcm(snapshot_path)
+
     avail_by_id, _ = load_reservoir_catalog(
         reservoirs_path=reservoirs_path,
         allocation_fraction=allocation_fraction,
+        current_live_storage_mcm=live_storage,
     )
     return avail_by_id
 
@@ -685,4 +729,45 @@ def solve_with_sensitivity(
             "shocked_constraints_ok": verify_hard_constraints(shocked_prob, shock_sol),
             "route_shifts": route_shifts,
         },
+    }
+
+
+def dispatch_relief_problem(
+    prob: DispatchProblem,
+    *,
+    mode: str = "v3.1",
+    omega_problem: Any | None = None,
+    allow_synthetic_scenarios: bool = False,
+) -> dict[str, Any]:
+    if mode == "v3.1":
+        sol = solve_relief_dispatch(prob)
+        return {**sol, "solver_mode": "v3.1"}
+
+    if mode != "omega_dro":
+        raise ValueError(f"Unsupported solver mode: {mode!r}")
+
+    if omega_problem is None:
+        raise ValueError("omega_problem is required when mode='omega_dro'")
+
+    if getattr(omega_problem, "base", None) is not prob:
+        raise ValueError("omega_problem.base must reference the exact DispatchProblem instance")
+
+    if allow_synthetic_scenarios or getattr(omega_problem, "allow_synthetic_scenarios", False):
+        raise ValueError("Synthetic scenarios are disallowed in production omega_dro mode")
+
+    if getattr(omega_problem, "fleet_size", 0) <= 0:
+        raise ValueError("omega_problem.fleet_size must be positive")
+
+    if getattr(omega_problem, "max_trips_per_tanker", 0) <= 0:
+        raise ValueError("omega_problem.max_trips_per_tanker must be positive")
+
+    from or_engine.omega.two_stage_dro_cvar import solve_two_stage_dro_cvar
+
+    omega_sol = solve_two_stage_dro_cvar(omega_problem)
+    if omega_sol.get("scenarios_are_synthetic", False):
+        raise ValueError("Omega solver returned synthetic scenarios in production mode")
+
+    return {
+        **omega_sol,
+        "solver_mode": "omega_dro",
     }
