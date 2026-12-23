@@ -41,113 +41,134 @@ if "mean" in combined.columns and "sar_rvi_cropland" not in combined.columns:
     print("Renamed column 'mean' -> 'sar_rvi_cropland'")
 
 # ---------------------------------------------------------
-# 2. Expected row count check (10 years x 36 dekads x 76 Talukas)
+# 2. Strict schema and structural validation
 # ---------------------------------------------------------
+REQUIRED = {
+    "taluka_id", "year", "month", "dekad", "sar_rvi_cropland",
+    "post_2015_diagnostic"
+}
+missing_columns = REQUIRED - set(combined.columns)
+if missing_columns:
+    raise ValueError(f"Missing required columns: {sorted(missing_columns)}")
+
+for col in ["year", "month", "dekad", "sar_rvi_cropland"]:
+    combined[col] = pd.to_numeric(combined[col], errors="coerce")
+
+if combined[["year", "month", "dekad"]].isna().any().any():
+    raise ValueError("Missing or invalid year/month/dekad values.")
+
+combined["year"] = combined["year"].astype(int)
+combined["month"] = combined["month"].astype(int)
+combined["dekad"] = combined["dekad"].astype(int)
+
+if not combined["year"].between(2015, 2024).all():
+    raise ValueError("SAR dataset contains years outside 2015-2024.")
+
+if not combined["month"].between(1, 12).all():
+    raise ValueError("Invalid month values.")
+
+if not combined["dekad"].between(1, 3).all():
+    raise ValueError("Invalid dekad values.")
+
+if combined["taluka_id"].isna().any():
+    raise ValueError("Missing taluka_id values.")
+
 EXPECTED_ROWS = 76 * 36 * 10
-print(f"\nExpected rows: {EXPECTED_ROWS}")
-print(f"Actual rows:   {len(combined)}")
-
 if len(combined) != EXPECTED_ROWS:
-    diff = len(combined) - EXPECTED_ROWS
-    print(f"WARNING: Row count mismatch ({diff:+d}).")
-    year_counts = combined.groupby("year").size()
-    expected_per_year = 76 * 36
-    bad_years = year_counts[year_counts != expected_per_year]
-    if len(bad_years) > 0:
-        print("Years with unexpected row counts:")
-        print(bad_years)
+    raise ValueError(
+        f"Expected {EXPECTED_ROWS} rows, found {len(combined)}."
+    )
+
+if combined["taluka_id"].nunique() != 76:
+    raise ValueError(
+        f"Expected 76 talukas, found {combined['taluka_id'].nunique()}."
+    )
+
+year_counts = combined.groupby("year").size()
+expected_per_year = 76 * 36
+if set(year_counts.index) != set(range(2015, 2025)):
+    raise ValueError("One or more years from 2015-2024 are missing.")
+
+if not (year_counts == expected_per_year).all():
+    raise ValueError(f"Unexpected yearly row counts:\n{year_counts}")
+
+keys = ["taluka_id", "year", "month", "dekad"]
+duplicates = combined.duplicated(keys, keep=False)
+if duplicates.any():
+    raise ValueError(
+        f"Found {int(duplicates.sum())} rows with duplicate taluka/dekad keys."
+    )
+
+print(f"Structural validation PASSED: {len(combined)} rows.")
+print("All 10 years and 76 talukas are represented exactly.")
 
 # ---------------------------------------------------------
-# 3. CRITICAL ANTI-LEAKAGE CHECK (playbook Section 9.1):
-#    "Sentinel-1A launched in 2014, so sar_rvi is never fed into the
-#    2002-2013 XGBoost training matrix." Confirm this dataset structurally
-#    cannot contaminate that training window.
+# 3. Anti-leakage validation
 # ---------------------------------------------------------
-print("\n--- Anti-Leakage Check (Playbook Section 9.1) ---")
-min_year = combined["year"].min()
-max_year = combined["year"].max()
-print(f"Year range in this dataset: {min_year}-{max_year}")
+print("\\n--- Anti-Leakage Check ---")
+flag_values = combined["post_2015_diagnostic"].astype(str).str.lower()
+if not flag_values.isin(["true", "1"]).all():
+    raise ValueError("Some rows are not tagged post_2015_diagnostic=True.")
 
-if min_year < 2015:
-    print(f"CRITICAL WARNING: Found year(s) before 2015 in SAR data! "
-          f"This MUST NOT be merged into 2002-2013 ML training per playbook Section 9.1.")
-else:
-    print("PASSED: All rows are 2015 or later. Safe to tag as post-2015 diagnostic only.")
-
-if "post_2015_diagnostic" in combined.columns:
-    non_flagged = combined[combined["post_2015_diagnostic"] != True]
-    if len(non_flagged) > 0:
-        print(f"WARNING: {len(non_flagged)} rows are NOT flagged post_2015_diagnostic=True")
-    else:
-        print(f"PASSED: All {len(combined)} rows correctly flagged post_2015_diagnostic=True")
-else:
-    print("WARNING: post_2015_diagnostic column missing entirely")
+print("PASSED: Every row is tagged post_2015_diagnostic=True.")
 
 # ---------------------------------------------------------
-# 4. NaN check
+# 4. Missingness report
 # ---------------------------------------------------------
-print("\nNaN check per column:")
+print("\\nNaN check per column:")
 nan_counts = combined.isna().sum()
 print(nan_counts[nan_counts > 0] if nan_counts.sum() > 0 else "No NaNs found.")
 
 nan_pct = combined["sar_rvi_cropland"].isna().mean() * 100
-print(f"\nsar_rvi_cropland missing: {nan_pct:.2f}% of all rows")
-print("(Expected: some gaps due to Sentinel-1 revisit-cycle timing, varies by year "
-      "— see handover notes. Not correlated with monsoon season, confirming radar's "
-      "cloud-penetration advantage over MODIS.)")
+print(f"\\nsar_rvi_cropland missing: {nan_pct:.2f}%")
+
+# Scene-count provenance is optional for legacy exports, but report it.
+if "scene_count" in combined.columns:
+    combined["scene_count"] = pd.to_numeric(
+        combined["scene_count"], errors="coerce"
+    )
+    if (combined["scene_count"].dropna() < 0).any():
+        raise ValueError("Negative scene_count found.")
+    print("Scene-count provenance column found.")
+else:
+    print("WARNING: scene_count provenance is absent from these input CSVs.")
 
 # ---------------------------------------------------------
-# 5. Unique taluka_id check
+# 5. RVI mathematical bounds
 # ---------------------------------------------------------
-n_talukas = combined["taluka_id"].nunique() if "taluka_id" in combined.columns else None
-print(f"\nUnique taluka_ids: {n_talukas}")
-if n_talukas != 76:
-    print(f"WARNING: expected 76 unique taluka_ids, found {n_talukas}")
-
-# ---------------------------------------------------------
-# 6. RVI physical sanity (theoretical bounds 0 to ~1)
-# ---------------------------------------------------------
-print("\nsar_rvi_cropland stats:")
+# Formula: 4*VH/(VV+VH). For nonnegative VV and VH, its
+# mathematical range is 0 to 4, not 0 to 1.
+print("\\nsar_rvi_cropland stats:")
 print(combined["sar_rvi_cropland"].describe())
 
-bad_rvi = combined[(combined["sar_rvi_cropland"] < 0) | (combined["sar_rvi_cropland"] > 1)]
-if len(bad_rvi) > 0:
-    print(f"WARNING: {len(bad_rvi)} rows have sar_rvi_cropland outside physical [0,1] range.")
-else:
-    print("sar_rvi_cropland within physically valid [0,1] range. PASSED.")
-    # ---------------------------------------------------------
-# 6b. Handle physically-impossible RVI outliers (>1 or <0)
-#    Investigated: all 7 outliers cluster in MH_CSN district, Oct/Dec 2017,
-#    likely an anomalous scene (sensor artifact, misclassified pixels, or
-#    unusual ground conditions). Flag rather than silently drop, and cap
-#    at the theoretical bound for downstream modeling safety.
-# ---------------------------------------------------------
+valid_rvi = combined["sar_rvi_cropland"].dropna()
+bad_rvi = valid_rvi[(valid_rvi < 0) | (valid_rvi > 4)]
+
 combined["sar_rvi_outlier_flag"] = (
-    (combined["sar_rvi_cropland"] < 0) | (combined["sar_rvi_cropland"] > 1)
-)
-n_outliers = combined["sar_rvi_outlier_flag"].sum()
-print(f"\n{n_outliers} rows flagged as sar_rvi_outlier_flag=True (RVI outside [0,1]).")
+    (combined["sar_rvi_cropland"] < 0) |
+    (combined["sar_rvi_cropland"] > 4)
+).fillna(False)
 
-# Cap values at theoretical bounds for safety in downstream ML/analysis,
-# but the flag column preserves which rows were adjusted
-combined["sar_rvi_cropland"] = combined["sar_rvi_cropland"].clip(0, 1)
+if len(bad_rvi):
+    raise ValueError(
+        f"Found {len(bad_rvi)} RVI values outside the mathematical [0,4] bounds. "
+        "Inspect source values; they will not be silently clipped."
+    )
+
+print("RVI bounds PASSED: all non-missing values are within [0,4].")
 
 # ---------------------------------------------------------
-# 7. Cloud-immunity check: unlike MODIS, SAR missingness should NOT
-#    spike during monsoon (Jul-Aug) - this is the core value proposition
+# 6. Missingness comparison by season
 # ---------------------------------------------------------
-monsoon_nan_pct = combined[combined["month"].isin([7, 8])]["sar_rvi_cropland"].isna().mean() * 100
-other_nan_pct = combined[~combined["month"].isin([7, 8])]["sar_rvi_cropland"].isna().mean() * 100
+monsoon = combined[combined["month"].isin([7, 8])]
+other = combined[~combined["month"].isin([7, 8])]
 
-print(f"\nMean NaN%, monsoon (Jul-Aug):     {monsoon_nan_pct:.2f}%")
-print(f"Mean NaN%, rest of year:          {other_nan_pct:.2f}%")
+monsoon_nan_pct = monsoon["sar_rvi_cropland"].isna().mean() * 100
+other_nan_pct = other["sar_rvi_cropland"].isna().mean() * 100
 
-if monsoon_nan_pct <= other_nan_pct + 5:  # allow small tolerance
-    print("Cloud-immunity check PASSED: monsoon missingness is NOT elevated vs rest of year "
-          "(confirms SAR penetrates clouds, unlike MODIS).")
-else:
-    print("WARNING: monsoon missingness is elevated — investigate whether SAR data "
-          "is genuinely cloud-immune in this extraction.")
+print(f"\\nMissing RVI, Jul-Aug: {monsoon_nan_pct:.2f}%")
+print(f"Missing RVI, rest of year: {other_nan_pct:.2f}%")
+print("Seasonal missingness comparison reported; this alone does not prove cloud immunity.")
 
 # ---------------------------------------------------------
 # 8. Compute sar_rvi_z (standardized against 2015-2024 dekadal moments,
