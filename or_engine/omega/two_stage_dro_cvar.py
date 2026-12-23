@@ -39,6 +39,8 @@ class TwoStageDispatchProblem:
     lambda_risk: float = 0.5          # weight on CVaR vs expected loss
     gamma_km: float = 0.01            # distance penalty weight
     w_people: float = 1.0          # LEGACY NAME: coefficient on unmet kL, not people
+    welfare_weights: np.ndarray | None = None  # optional per-taluka weights (length T)
+    equity_alpha: float = 0.0                  # 0.0 = baseline w_people, 1.0 = full welfare_weights
     allow_synthetic_scenarios: bool = False  # True only for tests/benchmarks
     scenario_source: str = "Unverified caller-supplied scenario input"
     scenario_provenance: str = "Provenance not independently authenticated"
@@ -136,10 +138,19 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
     #   where L_omega = sum_j w_people * u[j, omega] (unmet kL weighted by a coefficient)
     # + lambda * ( eta + (1/(1-alpha)) * sum_omega p_omega * z[omega] )
     # + gamma_km * sum_{omega,r,j} p_omega * d_rj * x[r,j,omega]
+    if prob.welfare_weights is None or prob.equity_alpha == 0.0:
+        w_unmet = np.full(T, float(prob.w_people), dtype=float)
+    else:
+        w_arr = np.asarray(prob.welfare_weights, dtype=float)
+        if w_arr.shape != (T,):
+            raise ValueError(f"welfare_weights shape {w_arr.shape} != ({T},)")
+        alpha_eq = float(np.clip(prob.equity_alpha, 0.0, 1.0))
+        w_unmet = float(prob.w_people) * (1.0 + alpha_eq * (w_arr - 1.0))
+
     c = np.zeros(n_vars)
     for w in range(S):
         for j in range(T):
-            c[u_idx(j, w)] += (1 - prob.lambda_risk) * prob.p_omega[w] * prob.w_people
+            c[u_idx(j, w)] += (1 - prob.lambda_risk) * prob.p_omega[w] * w_unmet[j]
         c[z_idx(w)] += prob.lambda_risk * (1.0 / (1 - prob.alpha)) * prob.p_omega[w]
     c[eta_idx()] += prob.lambda_risk
     for w in range(S):
@@ -230,11 +241,11 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
         row_lb.append(-np.inf)
         row_ub.append(float(prob.base.budget_inr))
 
-    # (G) CVaR slack: -sum_j w_people*u[j,w] + eta + z[w] >= 0 (loss is in weighted kL units)
+    # (G) CVaR slack: -sum_j w_unmet[j]*u[j,w] + eta + z[w] >= 0 (loss is in weighted kL units)
     for w in range(S):
         row = np.zeros(n_vars)
         for j in range(T):
-            row[u_idx(j, w)] = -prob.w_people
+            row[u_idx(j, w)] = -w_unmet[j]
         row[eta_idx()] = 1.0
         row[z_idx(w)] = 1.0
         A_rows.append((np.flatnonzero(row), row[np.flatnonzero(row)]))
