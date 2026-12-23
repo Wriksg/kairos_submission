@@ -386,6 +386,8 @@ def solve_two_stage_dro_cvar(prob: TwoStageDispatchProblem) -> dict:
         "status": int(res.status),
         "objective": float(res.fun),
         "y": y_sol,
+        "x_trips": X,
+        "unmet_demand": U,
         "raw_x": res.x,
         "checks": checks,
         "n_constraint_rows": int(A_matrix.shape[0]),

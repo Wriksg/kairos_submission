@@ -100,3 +100,39 @@ def test_omega_mode_returns_decoded_recourse_fields(monkeypatch):
     assert sol["solver_mode"] == "omega_dro"
     assert sol["x_trips"].shape == (2, 3, 2)
     assert sol["unmet_demand"].shape == (3, 2)
+
+
+def test_dispatch_relief_problem_rejects_synthetic_omega_result(monkeypatch):
+    from backend.milp_optimizer import DispatchProblem, dispatch_relief_problem
+    import or_engine.omega.two_stage_dro_cvar as omega_mod
+
+    prob = DispatchProblem(
+        reservoir_ids=["RES_A"],
+        taluka_ids=["T1"],
+        reservoir_cap_kl=[1000.0],
+        demand_kl=[100.0],
+        road_dist_km=[[10.0]],
+        fuel_rate_inr_per_km=42.0,
+        p_sev_synthetic=[0.5],
+        p_mod_synthetic=[0.5],
+        fleet_max_trips=10,
+        budget_inr=100_000.0,
+    )
+
+    class DummyOmegaProblem:
+        base = prob
+        allow_synthetic_scenarios = False
+        fleet_size = 5
+        max_trips_per_tanker = 2
+
+    monkeypatch.setattr(
+        omega_mod,
+        "solve_two_stage_dro_cvar",
+        lambda _omega: {"success": True, "scenarios_are_synthetic": True},
+    )
+
+    try:
+        dispatch_relief_problem(prob, mode="omega_dro", omega_problem=DummyOmegaProblem())
+        assert False, "Expected ValueError for synthetic solver output"
+    except ValueError as exc:
+        assert "synthetic" in str(exc).lower()
