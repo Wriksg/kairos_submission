@@ -111,8 +111,8 @@ for window in WINDOWS:
         description=f"part8_overlay_{label}",
         folder="kairos_part8_overlays",
         fileNamePrefix=f"part8_overlay_{label}",
-        region=showcase_fc.geometry().bounds(),
-        scale=10,  # finest layer (SAR) drives output resolution; others resample up
+        region=showcase_fc.geometry(),  # actual taluka shapes, not bounding box
+        scale=10,
         maxPixels=1e9,
         fileFormat="GeoTIFF",
     )
