@@ -13,6 +13,12 @@ Variables per Taluka per dekad:
   rvi_intra_taluka_iqr, rvi_spatial_obs_var   (NaN pre-2015, same as
   existing sar_failover_active convention in script 17/22)
 
+Null-safety: if a Taluka has zero valid cropland pixels in a given dekad
+(e.g. fully cloud-masked or outside the cropland mask), GEE's stdDev/
+percentile reducers return null. Earlier version crashed on Number.pow(null);
+this version checks for null first and propagates it honestly as a missing
+value instead of crashing the whole yearly export task.
+
 Output: data/processed/geo_omega/subtaluka_geostats_2002_2024.parquet
         (built locally in script 41 after GEE CSVs land, same convention
          as Pillar 3B's 36 -> 37 -> 38 pipeline)
@@ -56,6 +62,34 @@ GEOSTATS_REDUCER = (
     .combine(ee.Reducer.percentile([10, 50, 90]), "", True)
 )
 
+
+def safe_iqr_var(p10, p90, std):
+    """Null-safe IQR and variance computation.
+    Returns (iqr, var) as ee computed values; either can be None if the
+    underlying reducer output was null (e.g. zero valid pixels in region)."""
+    p10_is_null = ee.Algorithms.IsEqual(p10, None)
+    p90_is_null = ee.Algorithms.IsEqual(p90, None)
+    std_is_null = ee.Algorithms.IsEqual(std, None)
+
+    # Nested If instead of Or(a, b): if p10 is null, result is null;
+    # otherwise check p90 too.
+    iqr = ee.Algorithms.If(
+        p10_is_null,
+        None,
+        ee.Algorithms.If(
+            p90_is_null,
+            None,
+            ee.Number(p90).subtract(ee.Number(p10))
+        )
+    )
+    var = ee.Algorithms.If(
+        std_is_null,
+        None,
+        ee.Number(std).pow(2)
+    )
+    return iqr, var
+
+
 # ---------------------------------------------------------
 # 4. NDVI sub-taluka geostats, per dekad (MODIS/061/MOD13Q1, 250m)
 #    Mirrors script 17's dekad-window logic exactly.
@@ -98,11 +132,13 @@ def extract_dekad_ndvi_geostats(year, month, dekad):
     )
 
     def tag(f):
-        p10 = ee.Number(f.get("ndvi_cropland_p10"))
-        p90 = ee.Number(f.get("ndvi_cropland_p90"))
+        p10 = f.get("ndvi_cropland_p10")
+        p90 = f.get("ndvi_cropland_p90")
+        std = f.get("ndvi_cropland_stdDev")
+        iqr, var = safe_iqr_var(p10, p90, std)
         return f.set({
-            "ndvi_intra_taluka_iqr": p90.subtract(p10),
-            "ndvi_spatial_obs_var": ee.Number(f.get("ndvi_cropland_stdDev")).pow(2),
+            "ndvi_intra_taluka_iqr": iqr,
+            "ndvi_spatial_obs_var": var,
             "year": year, "month": month, "dekad": dekad,
         })
 
@@ -157,11 +193,13 @@ def extract_dekad_rvi_geostats(year, month, dekad):
     )
 
     def tag(f):
-        p10 = ee.Number(f.get("sar_rvi_cropland_p10"))
-        p90 = ee.Number(f.get("sar_rvi_cropland_p90"))
+        p10 = f.get("sar_rvi_cropland_p10")
+        p90 = f.get("sar_rvi_cropland_p90")
+        std = f.get("sar_rvi_cropland_stdDev")
+        iqr, var = safe_iqr_var(p10, p90, std)
         return f.set({
-            "rvi_intra_taluka_iqr": p90.subtract(p10),
-            "rvi_spatial_obs_var": ee.Number(f.get("sar_rvi_cropland_stdDev")).pow(2),
+            "rvi_intra_taluka_iqr": iqr,
+            "rvi_spatial_obs_var": var,
             "year": year, "month": month, "dekad": dekad,
         })
 
@@ -254,4 +292,4 @@ for year in range(START_YEAR, END_YEAR + 1):
     print(f"  Started task for {year}: {task.id}")
 
 print(f"\nAll {len(tasks)} tasks dispatched.")
-print("Run script 41 (check task status) once written, matching 37's pattern.")
+print("Run script 41 (check task status) to monitor.")
