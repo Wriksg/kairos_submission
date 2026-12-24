@@ -1,31 +1,3 @@
-# Python virtual environment & caches
-kairos_env/
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-
-# Rust build artifacts & compiled extensions
-rust_core/kairos_physics/target/
-*.pyd
-*.so
-*.dll
-*.dylib
-# Generated datasets (reproducible via ml/00_generate_synthetic_raw.py + ml/02_build_features.py)
-*.parquet
-# OS / editor files
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
-data/processed/sample_output_payload_SYNTHETIC.json
-or_engine/omega/__pycache__/
-# Geospatial branch ignores (merged from geospatial-engineer-part2-4)
-venv/
-.env
-test_ee.py
-tools/
-data/raw/chirps_dekadal/
 data/raw/era5_dekadal/
 data/raw/modis_ndvi_v2/
 data/raw/sentinel1_sar/
@@ -35,10 +7,17 @@ data/raw/gadm41_IND.gpkg
 data/raw/geoBoundaries-IND-ADM3_simplified.geojson
 data/raw/reservoirs_marathwada.json
 data/raw/worldpop_population.csv
+
+# Processed combined datasets too large for git (regenerable via merge scripts)
 data/processed/chirps_dekadal_combined.csv
 data/processed/era5_dekadal_combined.csv
 data/processed/modis_ndvi_combined.csv
 data/processed/sentinel1_sar_combined.csv
+
+# Tools (large binary, redownloadable)
+tools/
+
+# Stray downloaded zip (raw GEE export archive, regenerable)
 drive-download-20261219T182143Z-1-001.zip
 *.pyc
 
@@ -46,7 +25,6 @@ drive-download-20261219T182143Z-1-001.zip
 ml/artifacts/stage1a_d5_archive/**/*.ubj
 ml/artifacts/stage2_rough_paths/**/*.ubj
 ml/artifacts/stage3_physics_residual/**/*.ubj
-
 
 # Added from origin/main (2958b2c)
 data/raw/modis_lst/

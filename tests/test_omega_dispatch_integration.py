@@ -138,6 +138,57 @@ def test_dispatch_relief_problem_rejects_synthetic_omega_result(monkeypatch):
         assert "synthetic" in str(exc).lower()
 
 
+def test_omega_dro_slack_feasibility_under_extreme_demand():
+    """Ensure unmet-demand slack u[j, w] keeps the solver feasible when fleet is 0."""
+    import dataclasses, importlib.util, sys
+    from pathlib import Path
+    import numpy as np
+
+    root = Path(__file__).resolve().parents[1]
+    dro_path = root / "or_engine" / "omega" / "two_stage_dro_cvar.py"
+    osrm_path = root / "or_engine" / "omega" / "test_two_stage_osrm.py"
+    if not dro_path.exists() or not osrm_path.exists():
+        return
+
+    def load(name, path):
+        if name in sys.modules:
+            return sys.modules[name]
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        return mod
+
+    dro = load("omega_two_stage_dro_cvar", dro_path)
+    osrm = load("omega_test_two_stage_osrm", osrm_path)
+
+    proto = osrm.make_problem(300.0)
+    base = dataclasses.replace(
+        proto.base,
+        taluka_ids=("near", "far"),
+        road_dist_km=np.array([[20.0, 60.0]]),
+        p_mod_synthetic=np.array([1.0, 1.0]),
+        fleet_max_trips=0,
+        budget_inr=1e9,
+    )
+    prob = dro.TwoStageDispatchProblem(
+        base=base,
+        demand_kl_scenarios=np.array([[500.0, 500.0]]),
+        p_omega=np.array([1.0]),
+        fleet_size=0,
+        max_trips_per_tanker=0,
+        alpha=0.95,
+        lambda_risk=0.5,
+        gamma_km=0.01,
+        w_people=1.0,
+        welfare_weights=np.array([1.0, 2.0]),
+        equity_alpha=0.5,
+        allow_synthetic_scenarios=True,
+    )
+    out = dro.solve_two_stage_dro_cvar(prob)
+    assert out.get("success", False) is True
+
+
 def test_omega_historical_slices_and_figures() -> None:
     import json
     import subprocess

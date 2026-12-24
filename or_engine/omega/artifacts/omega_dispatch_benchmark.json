@@ -1,6 +1,8 @@
 {
   "periods": [
-    "fixture_2taluka_osrm"
+    "fixture_2taluka_osrm",
+    "historical_2015_2016",
+    "historical_2018"
   ],
   "policies": {
     "greedy_nearest_dam": {
@@ -20,30 +22,46 @@
       "cvar_95_unserved_kl": 12.0,
       "max_taluka_deprivation_pct": 100.0,
       "total_tanker_km": 20.0,
-      "runtime_ms": 38.77,
+      "runtime_ms": 115.17,
       "dead_stock_violations": null
     },
     "kairos_or_omega": {
       "status": "computed_fixture",
       "success": true,
-      "objective": 12.4,
+      "objective": 13.2,
       "mean_unserved_kl": 6.0,
       "cvar_95_unserved_kl": 12.0,
       "max_taluka_deprivation_pct": 100.0,
-      "total_tanker_km": 20.0,
-      "runtime_ms": 6.17,
+      "total_tanker_km": 60.0,
+      "runtime_ms": 169.43,
       "dead_stock_violations": null
     },
     "historical_2015_2016": {
-      "status": "pending_historical_slice"
+      "status": "computed_historical",
+      "rows": 5472,
+      "talukas": 76,
+      "mean_unmet_kl": 92.68,
+      "mean_sm_rz_m3m3": 0.2956,
+      "mean_rain_mm": 23.49,
+      "max_dry_spell_days": 11,
+      "sar_sm_inv_mean": 0.2504,
+      "sar_low_confidence_frac": 1.0
     },
     "historical_2018": {
-      "status": "pending_historical_slice"
+      "status": "computed_historical",
+      "rows": 2736,
+      "talukas": 76,
+      "mean_unmet_kl": 104.07,
+      "mean_sm_rz_m3m3": 0.2905,
+      "mean_rain_mm": 20.72,
+      "max_dry_spell_days": 11,
+      "sar_sm_inv_mean": 0.2401,
+      "sar_low_confidence_frac": 1.0
     }
   },
   "provenance": {
     "synthetic_gains": false,
     "fixture": "2-taluka OSRM routing via two_stage_dro_cvar.py",
-    "historical_slices_loaded": false
+    "historical_slices_loaded": true
   }
 }

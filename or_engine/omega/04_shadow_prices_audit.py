@@ -113,7 +113,6 @@ def _greedy_nearest_dam_metrics(
     }
 
 
-
 def _read_parquet_df(path: Path, columns: list[str] | None = None):
     import pandas as pd
     try:
@@ -268,19 +267,24 @@ def run_audit(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
         "mu_fleet_duals": duals["ineq_marginals"][1:],
     }
 
+    hist_slices = build_historical_slice_payloads(root)
+    policy_metrics = {
+        "greedy_nearest_dam": greedy,
+        "nominal_milp_v3_1": _summarize_solver(nominal_out, nominal_ms),
+        "kairos_or_omega": _summarize_solver(omega_out, omega_ms),
+        "historical_2015_2016": hist_slices.get("historical_2015_2016", {"status": "pending_historical_slice"}),
+        "historical_2018": hist_slices.get("historical_2018", {"status": "pending_historical_slice"}),
+    }
+    period_labels = ["fixture_2taluka_osrm"] + [
+        k for k in ("historical_2015_2016", "historical_2018") if k in hist_slices
+    ]
     benchmark_payload = build_counterfactual_benchmark(
-        period_labels=["fixture_2taluka_osrm"],
-        policy_metrics={
-            "greedy_nearest_dam": greedy,
-            "nominal_milp_v3_1": _summarize_solver(nominal_out, nominal_ms),
-            "kairos_or_omega": _summarize_solver(omega_out, omega_ms),
-            "historical_2015_2016": {"status": "pending_historical_slice"},
-            "historical_2018": {"status": "pending_historical_slice"},
-        },
+        period_labels=period_labels,
+        policy_metrics=policy_metrics,
         provenance={
             "synthetic_gains": False,
             "fixture": "2-taluka OSRM routing via two_stage_dro_cvar.py",
-            "historical_slices_loaded": False,
+            "historical_slices_loaded": bool(hist_slices),
         },
     )
     return shadow_payload, benchmark_payload
