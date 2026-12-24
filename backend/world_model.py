@@ -15,6 +15,29 @@ except ImportError:
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CLIP_Z = 3.719016
+_QUANTILES_7 = np.array([0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95], dtype=np.float64)
+
+
+def _load_prob_leq():
+    dro_path = REPO_ROOT / "ml" / "08_dro_tail_eval.py"
+    if dro_path.exists():
+        try:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location("_kairos_08_dro", dro_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod.prob_leq
+        except Exception:
+            pass
+    def _fallback_prob_leq(P_sorted, thr=-1.5):
+        return np.array(
+            [np.interp(thr, row, _QUANTILES_7, left=0.0, right=1.0) for row in P_sorted],
+            dtype=np.float64,
+        )
+    return _fallback_prob_leq
+
+
+_PROB_LEQ_FN = _load_prob_leq()
 
 HORIZON_LIMITATION_NOTES = {
     "flash_20d": (
@@ -93,6 +116,7 @@ class KairosWorldModel:
         feature_path=None,
         climatology_path=None,
         artifacts_dir=None,
+        aci_state_path=None,
         default_base_year=2023,
     ):
         self.using_rust_backend = USING_RUST_BACKEND
@@ -105,6 +129,12 @@ class KairosWorldModel:
         self.feature_df = pd.read_parquet(self.feature_path)
         with open(self.climatology_path, "r", encoding="utf-8") as f:
             self.climatology = json.load(f)
+        self.aci_state_path = Path(aci_state_path) if aci_state_path else self.artifacts_dir / "aci_state.json"
+        if self.aci_state_path.exists():
+            with open(self.aci_state_path, "r", encoding="utf-8") as f:
+                self.aci_state = json.load(f)
+        else:
+            self.aci_state = {}
 
         self.models = {}
         self._load_models()
@@ -167,6 +197,38 @@ class KairosWorldModel:
         if raw.ndim == 2:
             return raw[:, 3]  # [q05, q10, q25, q50, q75, q90, q95] -> q50 is index 3
         return raw
+
+    def _predict_horizon_full(self, horizon_name, booster, X):
+        raw = np.asarray(booster.inplace_predict(X))
+        if raw.ndim != 2 or raw.shape[1] != 7:
+            return {
+                "q50": raw,
+                "limitation_note": HORIZON_LIMITATION_NOTES[horizon_name],
+            }
+        P_sorted = np.sort(np.asarray(raw, dtype=np.float64), axis=1)
+        q_hat = float(self.aci_state.get(horizon_name, {}).get("q_hat_final", 0.0))
+        P_cal = P_sorted.copy()
+        P_cal[:, 0] -= q_hat
+        P_cal[:, 6] += q_hat
+        P_cal = np.sort(P_cal, axis=1)
+        prob_mod = _PROB_LEQ_FN(P_cal, thr=-1.0)
+        prob_sev = _PROB_LEQ_FN(P_cal, thr=-1.5)
+        return {
+            "q05": P_sorted[:, 0],
+            "q10": P_sorted[:, 1],
+            "q25": P_sorted[:, 2],
+            "q50": raw[:, 3],
+            "q75": P_sorted[:, 4],
+            "q90": P_sorted[:, 5],
+            "q95": P_sorted[:, 6],
+            "quantiles": P_sorted,
+            "aci_q_hat": q_hat,
+            "aci_lo": P_cal[:, 0],
+            "aci_hi": P_cal[:, 6],
+            "prob_mod": prob_mod,
+            "prob_sev": prob_sev,
+            "limitation_note": HORIZON_LIMITATION_NOTES[horizon_name],
+        }
 
     def _prepare_snapshot(self, base_year, base_dekad=None):
         cache_key = (base_year, base_dekad)
@@ -283,24 +345,24 @@ class KairosWorldModel:
 
         return {
             "backend": "rust" if self.using_rust_backend else "numpy",
+            "taluka_ids": snap["taluka_ids"],
             "physical_mc": {
                 "sm_med": res[:, 0],
                 "sm_p05": res[:, 1],
                 "sm_p95": res[:, 2],
                 "vpd_med": res[:, 3],
             },
-            "flash_20d": {
-                "q50": self._predict_q50(self._flash_booster_q50, X_flash),
-                "limitation_note": HORIZON_LIMITATION_NOTES["flash_20d"],
-            },
-            "seasonal_1m": {
-                "q50": self._predict_q50(self._s1m_booster_q50, X_seas) if self._s1m_booster_q50 is not None else None,
-                "limitation_note": HORIZON_LIMITATION_NOTES["seasonal_1m"],
-            },
-            "seasonal_3m": {
-                "q50": self._predict_q50(self._s3m_booster_q50, X_seas) if self._s3m_booster_q50 is not None else None,
-                "limitation_note": HORIZON_LIMITATION_NOTES["seasonal_3m"],
-            },
+            "flash_20d": self._predict_horizon_full("flash_20d", self._flash_booster_q50, X_flash),
+            "seasonal_1m": (
+                self._predict_horizon_full("seasonal_1m", self._s1m_booster_q50, X_seas)
+                if self._s1m_booster_q50 is not None
+                else {"q50": None, "limitation_note": HORIZON_LIMITATION_NOTES["seasonal_1m"]}
+            ),
+            "seasonal_3m": (
+                self._predict_horizon_full("seasonal_3m", self._s3m_booster_q50, X_seas)
+                if self._s3m_booster_q50 is not None
+                else {"q50": None, "limitation_note": HORIZON_LIMITATION_NOTES["seasonal_3m"]}
+            ),
         }
 
     def benchmark_simulate_shock(self, rain_delta=-30.0, temp_delta=2.0, base_year=2023, n_ensemble=500, n_runs=10):
