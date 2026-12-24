@@ -1,109 +1,185 @@
+import argparse
+import json
 import os
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import xgboost as xgb
 from sklearn.metrics import mean_squared_error
 
-FEATURE_PATH = "data/processed/kairos_features_2002_2024.parquet"
-QUANTILES = [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import (
+    DEFAULT_ARTIFACT_DIR,
+    FEATURE_PATH,
+    MAX_TARGET_YEAR,
+    MIN_FEATURE_YEAR,
+    QUANTILES,
+    TRAIN_MAX_YEAR,
+    VAL_MIN_YEAR,
+)
 
-def train_quantile_ensemble(df, target_col, target_year_col, feature_cols, horizon_name, persistence_col):
-    print(f"\n--- Training Horizon: {horizon_name} (target={target_col}, n_features={len(feature_cols)}) ---")
 
-    train_df = df[(df['year'] <= 2013) & df[target_year_col].notna() & (df[target_year_col] <= 2013)].copy()
-    val_df = df[(df['year'] >= 2014) & (df['year'] <= 2016) & df[target_year_col].notna() & (df[target_year_col] <= 2016)].copy()
-    test_df = df[(df['year'] >= 2017) & (df['year'] <= 2023)].copy()
+def pinball_loss(y_true, y_pred, alpha):
+    diff = y_true - y_pred
+    return float(np.mean(np.maximum(alpha * diff, (alpha - 1.0) * diff)))
+
+
+def eval_split(df_split, preds_raw, y_col, persistence_col):
+    y_true = df_split[y_col].to_numpy(dtype=np.float64)
+    crossings = int((np.diff(preds_raw, axis=1) < 0).any(axis=1).sum())
+    preds_sorted = np.sort(preds_raw, axis=1)
+    y_med = preds_sorted[:, 3]
+    y_pers = df_split[persistence_col].to_numpy(dtype=np.float64)
+
+    pb = {f"q{int(q*100):02d}": pinball_loss(y_true, preds_sorted[:, i], q) for i, q in enumerate(QUANTILES)}
+    rmse = float(np.sqrt(mean_squared_error(y_true, y_med)))
+    rmse_pers = float(np.sqrt(mean_squared_error(y_true, y_pers)))
+    ss = float(1.0 - rmse / rmse_pers) if rmse_pers > 0 else float("nan")
+    q05, q95 = preds_sorted[:, 0], preds_sorted[:, -1]
+    return {
+        "n_rows": int(len(df_split)),
+        "rmse": rmse,
+        "persistence_rmse": rmse_pers,
+        "skill_score": ss,
+        "pinball_mean": float(np.mean(list(pb.values()))),
+        "pinball_by_q": pb,
+        "raw_cov90": float(np.mean((y_true >= q05) & (y_true <= q95))),
+        "raw_width90": float(np.mean(q95 - q05)),
+        "raw_crossings": crossings,
+        "raw_crossing_pct": float(crossings / len(df_split)) if len(df_split) else 0.0,
+    }
+
+
+def train_horizon_mq_vec(df, target_col, target_year_col, feature_cols, horizon_name, persistence_col, artifact_root):
+    print(f"\n--- Training Horizon [mq_vec_d3]: {horizon_name} (target={target_col}, n_features={len(feature_cols)}) ---")
+    train_df = df[(df["year"] <= TRAIN_MAX_YEAR) & df[target_year_col].notna() & (df[target_year_col] <= TRAIN_MAX_YEAR)].copy()
+    val_df = df[(df["year"] >= VAL_MIN_YEAR) & (df["year"] <= MAX_TARGET_YEAR) & df[target_year_col].notna() & (df[target_year_col] <= MAX_TARGET_YEAR)].copy()
+    assert int(train_df[target_year_col].max()) <= TRAIN_MAX_YEAR
+    assert int(val_df[target_year_col].max()) <= MAX_TARGET_YEAR
 
     X_train, y_train = train_df[feature_cols], train_df[target_col]
     X_val, y_val = val_df[feature_cols], val_df[target_col]
-    X_test, y_test = test_df[feature_cols], test_df[target_col]
+    print(f"Train: {len(X_train)} (max_ty={int(train_df[target_year_col].max())}) | Val: {len(X_val)} (max_ty={int(val_df[target_year_col].max())})")
 
-    print(f"Train size: {len(X_train)} | Val size: {len(X_val)} | Test size: {len(X_test)}")
-
-    artifact_dir = f"ml/artifacts/{horizon_name}"
+    artifact_dir = os.path.join(artifact_root, horizon_name)
     os.makedirs(artifact_dir, exist_ok=True)
 
-    test_preds = np.zeros((len(X_test), len(QUANTILES)))
-    for i, q in enumerate(QUANTILES):
-        model = xgb.XGBRegressor(
-            objective='reg:quantileerror',
-            quantile_alpha=q,
-            n_estimators=500,
-            learning_rate=0.03,
-            max_depth=5,
-            subsample=0.8,
-            colsample_bytree=0.8,
-            min_child_weight=15,
-            reg_alpha=1.0,
-            reg_lambda=5.0,
-            random_state=42,
-            n_jobs=-1,
-            early_stopping_rounds=30,
+    model = xgb.XGBRegressor(
+        objective="reg:quantileerror",
+        quantile_alpha=QUANTILES,
+        tree_method="hist",
+        n_estimators=500,
+        learning_rate=0.03,
+        max_depth=3,
+        subsample=0.7,
+        colsample_bytree=0.7,
+        min_child_weight=50,
+        reg_alpha=3.0,
+        reg_lambda=25.0,
+        random_state=42,
+        n_jobs=-1,
+        early_stopping_rounds=30,
+    )
+    model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
+    model_path = os.path.join(artifact_dir, "xgb_mq.ubj")
+    model.save_model(model_path)
+
+    best_it = int(getattr(model, "best_iteration", -1))
+    tr_preds = model.predict(X_train)
+    va_preds = model.predict(X_val)
+    tr_m = eval_split(train_df, tr_preds, target_col, persistence_col)
+    va_m = eval_split(val_df, va_preds, target_col, persistence_col)
+
+    print(f"  saved {model_path} | best_iter={best_it}")
+    for split_name, m in [("TRAIN", tr_m), ("VAL  ", va_m)]:
+        print(
+            f"  {split_name} | RMSE={m['rmse']:.4f} | Pers={m['persistence_rmse']:.4f} | SS={m['skill_score']:+.4f} "
+            f"| Pinball={m['pinball_mean']:.4f} | RawCov90={m['raw_cov90']:.2%} | Width90={m['raw_width90']:.4f} | rawX={m['raw_crossing_pct']:.2%}"
         )
-        model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
-        model_path = f"{artifact_dir}/xgb_q{int(q*100):02d}.ubj"
-        model.save_model(model_path)
-        test_preds[:, i] = model.predict(X_test)
-        print(f"  q={q:.2f} -> saved {model_path}")
+    return {
+        "mode": "mq_vec_d3",
+        "model_path": model_path,
+        "best_iter": best_it,
+        "n_features": len(feature_cols),
+        "features": feature_cols,
+        "train": tr_m,
+        "val": va_m,
+    }
 
-    # Enforce monotonicity row-wise
-    test_preds_sorted = np.sort(test_preds, axis=1)
-    y_pred_median = test_preds_sorted[:, 3]  # q=0.50
 
-    rmse_kairos = float(np.sqrt(mean_squared_error(y_test, y_pred_median)))
-    y_persistence = test_df[persistence_col]
-    rmse_persistence = float(np.sqrt(mean_squared_error(y_test, y_persistence)))
-    skill_score = 1.0 - (rmse_kairos / rmse_persistence) if rmse_persistence > 0 else float('nan')
+def load_strict_df(feature_path=FEATURE_PATH):
+    df = pd.read_parquet(
+        feature_path,
+        filters=[("year", ">=", MIN_FEATURE_YEAR), ("year", "<=", MAX_TARGET_YEAR)],
+    )
+    assert int(df["year"].max()) <= MAX_TARGET_YEAR, f"Blind-test leak: max year {df['year'].max()}"
+    return df.sort_values(["taluka_id", "year", "dekad_of_year"]).reset_index(drop=True)
 
-    print(f"  {horizon_name} | KAIROS RMSE: {rmse_kairos:.4f} | Persistence RMSE: {rmse_persistence:.4f} | Skill Score: {skill_score:.4f}")
-    return rmse_kairos, rmse_persistence, skill_score
 
 def main():
-    print(f"Loading feature matrix from {FEATURE_PATH}...")
-    df = pd.read_parquet(FEATURE_PATH)
-    df = df.sort_values(['taluka_id', 'year', 'dekad_of_year']).reset_index(drop=True)
-    df = df[df['year'] >= 2002].copy()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--feature-path", default=FEATURE_PATH)
+    parser.add_argument("--artifact-dir", default=DEFAULT_ARTIFACT_DIR)
+    args = parser.parse_args()
 
-    # Define ALL targets upfront so every target is strictly excluded from ALL feature sets
-    df['target_flash'] = df.groupby('taluka_id')['sma_t'].shift(-2)
-    df['target_seasonal_1m'] = df.groupby('taluka_id')['spei_3m'].shift(-3)
-    df['target_seasonal'] = df.groupby('taluka_id')['spei_3m'].shift(-9)
-    df['target_flash_year'] = df.groupby('taluka_id')['year'].shift(-2)
-    df['target_seasonal_1m_year'] = df.groupby('taluka_id')['year'].shift(-3)
-    df['target_seasonal_year'] = df.groupby('taluka_id')['year'].shift(-9)
+    print(f"Loading {args.feature_path} with pushdown {MIN_FEATURE_YEAR}..{MAX_TARGET_YEAR} (MAX_TARGET_YEAR={MAX_TARGET_YEAR})...")
+    df = load_strict_df(args.feature_path)
+    print(f"Loaded shape={df.shape} | years={int(df['year'].min())}..{int(df['year'].max())} | n_talukas={df['taluka_id'].nunique()}")
 
-    keys = ['taluka_id', 'year', 'dekad_of_year']
+    df["target_flash"] = df.groupby("taluka_id")["sma_t"].shift(-2)
+    df["target_seasonal_1m"] = df.groupby("taluka_id")["spei_3m"].shift(-3)
+    df["target_seasonal"] = df.groupby("taluka_id")["spei_3m"].shift(-9)
+    df["target_flash_year"] = df.groupby("taluka_id")["year"].shift(-2)
+    df["target_seasonal_1m_year"] = df.groupby("taluka_id")["year"].shift(-3)
+    df["target_seasonal_year"] = df.groupby("taluka_id")["year"].shift(-9)
+
+    keys = ["taluka_id", "year", "dekad_of_year"]
     targets = [
-        'target_flash', 'target_seasonal_1m', 'target_seasonal',
-        'target_flash_year', 'target_seasonal_1m_year', 'target_seasonal_year',
+        "target_flash", "target_seasonal_1m", "target_seasonal",
+        "target_flash_year", "target_seasonal_1m_year", "target_seasonal_year",
     ]
 
-    # Horizon 1: Flash Drought (t + 2 dekads)
-    flash_features = [c for c in df.columns if c not in (keys + targets + ['sma_t', 'sm_deficit_x_vpd'])]
-    flash_res = train_quantile_ensemble(
-        df.dropna(subset=['target_flash']),
-        'target_flash', 'target_flash_year', flash_features, 'flash_20d', 'sma_t'
+    metrics = {
+        "mode": "mq_vec_d3",
+        "xgboost_version": xgb.__version__,
+        "feature_path": args.feature_path,
+        "artifact_dir": args.artifact_dir,
+        "train_years": [MIN_FEATURE_YEAR, TRAIN_MAX_YEAR],
+        "val_years": [VAL_MIN_YEAR, MAX_TARGET_YEAR],
+        "max_target_year": MAX_TARGET_YEAR,
+        "hyperparams": {
+            "n_estimators": 500, "learning_rate": 0.03, "max_depth": 3,
+            "subsample": 0.7, "colsample_bytree": 0.7, "min_child_weight": 50,
+            "reg_alpha": 3.0, "reg_lambda": 25.0, "early_stopping_rounds": 30,
+            "random_state": 42, "tree_method": "hist",
+        },
+        "horizons": {},
+    }
+
+    flash_features = [c for c in df.columns if c not in (keys + targets + ["sma_t", "sm_deficit_x_vpd"])]
+    metrics["horizons"]["flash_20d"] = train_horizon_mq_vec(
+        df.dropna(subset=["target_flash"]), "target_flash", "target_flash_year", flash_features, "flash_20d", "sma_t", args.artifact_dir
     )
 
-    # Horizon 2: Seasonal 1-Month (spei_3m at t + 3 dekads)
     s1m_features = [c for c in df.columns if c not in (keys + targets)]
-    s1m_res = train_quantile_ensemble(
-        df.dropna(subset=['target_seasonal_1m']),
-        'target_seasonal_1m', 'target_seasonal_1m_year', s1m_features, 'seasonal_1m', 'spei_3m'
+    metrics["horizons"]["seasonal_1m"] = train_horizon_mq_vec(
+        df.dropna(subset=["target_seasonal_1m"]), "target_seasonal_1m", "target_seasonal_1m_year", s1m_features, "seasonal_1m", "spei_3m", args.artifact_dir
     )
 
-    # Horizon 3: Seasonal 3-Month (spei_3m at t + 9 dekads)
     s3m_features = [c for c in df.columns if c not in (keys + targets)]
-    s3m_res = train_quantile_ensemble(
-        df.dropna(subset=['target_seasonal']),
-        'target_seasonal', 'target_seasonal_year', s3m_features, 'seasonal_3m', 'spei_3m'
+    metrics["horizons"]["seasonal_3m"] = train_horizon_mq_vec(
+        df.dropna(subset=["target_seasonal"]), "target_seasonal", "target_seasonal_year", s3m_features, "seasonal_3m", "spei_3m", args.artifact_dir
     )
 
-    print("\n============================================================")
-    print("FINAL VALIDATION (Held-Out Test Set 2017-2023)")
-    print("============================================================")
-    for name, (rk, rp, ss) in [('flash_20d', flash_res), ('seasonal_1m', s1m_res), ('seasonal_3m', s3m_res)]:
-        print(f"  {name:<12} | KAIROS RMSE: {rk:.4f} | Persistence RMSE: {rp:.4f} | SS: {ss:.4f}")
+    os.makedirs(args.artifact_dir, exist_ok=True)
+    out_json = os.path.join(args.artifact_dir, "metrics_le2016.json")
+    with open(out_json, "w", encoding="utf-8") as f:
+        json.dump(metrics, f, indent=2)
+    print(f"\nSaved metrics: {out_json}")
+
 
 if __name__ == "__main__":
     main()

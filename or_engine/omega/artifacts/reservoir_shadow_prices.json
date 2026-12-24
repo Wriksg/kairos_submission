@@ -1,0 +1,23 @@
+{
+  "fixed_y_star": [
+    1.0
+  ],
+  "lp_relaxation": {
+    "success": true,
+    "status": 0,
+    "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
+    "lp_objective": 30.0,
+    "ineq_marginals": [
+      -1.0,
+      -1.5,
+      -0.0
+    ]
+  },
+  "pi_reservoir_storage_duals": [
+    -1.0
+  ],
+  "mu_fleet_duals": [
+    -1.5,
+    -0.0
+  ]
+}
