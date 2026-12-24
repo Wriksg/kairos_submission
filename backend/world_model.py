@@ -99,7 +99,7 @@ class KairosWorldModel:
         self.raw_path = Path(raw_path) if raw_path else REPO_ROOT / "data" / "processed" / "kairos_raw_dekadal.parquet"
         self.feature_path = Path(feature_path) if feature_path else REPO_ROOT / "data" / "processed" / "kairos_features_2002_2024.parquet"
         self.climatology_path = Path(climatology_path) if climatology_path else REPO_ROOT / "ml" / "artifacts" / "climatology_params_1981_2013.json"
-        self.artifacts_dir = Path(artifacts_dir) if artifacts_dir else REPO_ROOT / "ml" / "artifacts"
+        self.artifacts_dir = Path(artifacts_dir) if artifacts_dir else REPO_ROOT / "ml" / "artifacts" / "stage1_v31_real"
 
         self.raw_df = pd.read_parquet(self.raw_path)
         self.feature_df = pd.read_parquet(self.feature_path)
@@ -114,9 +114,9 @@ class KairosWorldModel:
         self.flash_feature_cols = [c for c in all_cols if c not in drop_keys + ["sma_t", "sm_deficit_x_vpd"]]
         self.seasonal_feature_cols = [c for c in all_cols if c not in drop_keys]
 
-        self._flash_booster_q50 = self.models["flash_20d"][0.50].get_booster()
-        self._s1m_booster_q50 = self.models["seasonal_1m"][0.50].get_booster() if "seasonal_1m" in self.models else None
-        self._s3m_booster_q50 = self.models["seasonal_3m"][0.50].get_booster() if "seasonal_3m" in self.models else None
+        self._flash_booster_q50 = self.models["flash_20d"].get_booster()
+        self._s1m_booster_q50 = self.models["seasonal_1m"].get_booster() if "seasonal_1m" in self.models else None
+        self._s3m_booster_q50 = self.models["seasonal_3m"].get_booster() if "seasonal_3m" in self.models else None
 
         expected_flash = list(self._flash_booster_q50.feature_names or [])
         if expected_flash and expected_flash != self.flash_feature_cols:
@@ -125,6 +125,10 @@ class KairosWorldModel:
             expected_s1m = list(self._s1m_booster_q50.feature_names or [])
             if expected_s1m and expected_s1m != self.seasonal_feature_cols:
                 raise ValueError(f"seasonal_1m feature mismatch: expected={expected_s1m}, got={self.seasonal_feature_cols}")
+        if self._s3m_booster_q50 is not None:
+            expected_s3m = list(self._s3m_booster_q50.feature_names or [])
+            if expected_s3m and expected_s3m != self.seasonal_feature_cols:
+                raise ValueError(f"seasonal_3m feature mismatch: expected={expected_s3m}, got={self.seasonal_feature_cols}")
 
         self._idx_vpd_z_t = self.flash_feature_cols.index("vpd_z_t")
         self._idx_spei_1m = self.flash_feature_cols.index("spei_1m")
@@ -139,45 +143,79 @@ class KairosWorldModel:
 
     def _load_models(self):
         for horizon in ["flash_20d", "seasonal_1m", "seasonal_3m"]:
-            horizon_dir = self.artifacts_dir / horizon
-            if not horizon_dir.exists():
+            model_file = self.artifacts_dir / horizon / "xgb_mq.ubj"
+            if model_file.exists():
+                m = xgb.XGBRegressor()
+                m.load_model(str(model_file))
+                self.models[horizon] = m
+
+    def _compute_spei_1m_vec(self, spei_1m_specs, wb_3d_vals):
+        out = np.full(len(spei_1m_specs), np.nan, dtype=np.float32)
+        for i, (kind, params) in enumerate(spei_1m_specs):
+            val = float(wb_3d_vals[i])
+            if not np.isfinite(val):
                 continue
-            self.models[horizon] = {}
-            for q in [0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95]:
-                model_file = horizon_dir / f"xgb_q{int(q*100):02d}.ubj"
-                if model_file.exists():
-                    m = xgb.XGBRegressor()
-                    m.load_model(str(model_file))
-                    self.models[horizon][q] = m
+            if kind == "fallback":
+                mu, sigma = params
+                out[i] = np.float32(np.clip((val - mu) / sigma, -CLIP_Z, CLIP_Z))
+            elif kind == "ll":
+                out[i] = np.float32(_compute_spei_scalar(val, *params))
+        return out
 
-    def _prepare_snapshot(self, base_year):
-        if base_year in self._snapshot_cache:
-            return self._snapshot_cache[base_year]
+    def _predict_q50(self, booster, X):
+        raw = np.asarray(booster.inplace_predict(X))
+        if raw.ndim == 2:
+            return raw[:, 3]  # [q05, q10, q25, q50, q75, q90, q95] -> q50 is index 3
+        return raw
 
-        current_raw = self.raw_df[self.raw_df["year"] == base_year].groupby("taluka_id").last().reset_index()
-        current_features = self.feature_df[self.feature_df["year"] == base_year].groupby("taluka_id").last().reset_index()
+    def _prepare_snapshot(self, base_year, base_dekad=None):
+        cache_key = (base_year, base_dekad)
+        if cache_key in self._snapshot_cache:
+            return self._snapshot_cache[cache_key]
+
+        raw_sub = self.raw_df[self.raw_df["year"] == base_year]
+        feat_sub = self.feature_df[self.feature_df["year"] == base_year]
+        if base_dekad is not None:
+            raw_sub = raw_sub[raw_sub["dekad_of_year"] == base_dekad]
+            feat_sub = feat_sub[feat_sub["dekad_of_year"] == base_dekad]
+
+        current_raw = raw_sub.groupby("taluka_id").last().reset_index()
+        current_features = feat_sub.groupby("taluka_id").last().reset_index()
         current_raw = current_raw.set_index("taluka_id").reindex(current_features["taluka_id"]).reset_index()
 
         n = len(current_features)
         vpd_mu = np.zeros(n, dtype=np.float64)
         vpd_sigma = np.ones(n, dtype=np.float64)
-        spei_1m_vec = np.zeros(n, dtype=np.float32)
+        sm_mu = np.zeros(n, dtype=np.float64)
+        sm_sigma = np.ones(n, dtype=np.float64)
+        spei_1m_specs = []
+
+        wb_curr_raw = current_raw["rain_mm"].values - current_raw["pet_mm"].values
+        wb_3d_base = current_features["water_balance_3d"].values.astype(np.float64)
+        wb_prev2 = wb_3d_base - wb_curr_raw
 
         tids = current_features["taluka_id"].tolist()
         dekads = current_features["dekad_of_year"].astype(int).tolist()
         for i, (tid, d) in enumerate(zip(tids, dekads)):
-            stats = self.climatology[tid]["stats"].get(f"d{d}", {"vpd_mu": 0.0, "vpd_sigma": 1.0})
+            stats = self.climatology[tid]["stats"].get(
+                f"d{d}", {"vpd_mu": 0.0, "vpd_sigma": 1.0, "sm_mu": 0.0, "sm_sigma": 1.0}
+            )
             vpd_mu[i] = float(stats.get("vpd_mu", 0.0))
             sig = float(stats.get("vpd_sigma", 1.0))
             vpd_sigma[i] = sig if sig != 0.0 else 1.0
+            sm_mu[i] = float(stats.get("sm_mu", 0.0))
+            sm_sig = float(stats.get("sm_sigma", 1.0))
+            sm_sigma[i] = max(sm_sig, 0.01) if sm_sig > 0.0 else 1.0
 
             dkey = f"d{d}_1m"
             fb = self.climatology[tid].get("spei_fallback", {}).get(dkey)
             if fb is not None:
-                spei_1m_vec[i] = np.float32(np.clip((0.0 - fb["mu"]) / fb["sigma"], -CLIP_Z, CLIP_Z))
+                spei_1m_specs.append(("fallback", (float(fb["mu"]), float(fb["sigma"]))))
             else:
                 spei_params = self.climatology[tid]["spei"].get(dkey)
-                spei_1m_vec[i] = np.float32(_compute_spei_scalar(0.0, *spei_params)) if spei_params is not None else np.nan
+                spei_1m_specs.append(("ll", tuple(float(x) for x in spei_params)) if spei_params is not None else ("missing", ()))
+
+        spei_1m_vec = self._compute_spei_1m_vec(spei_1m_specs, wb_3d_base)
 
         snap = {
             "taluka_ids": np.array(tids),
@@ -188,11 +226,15 @@ class KairosWorldModel:
             "sm_rz": np.ascontiguousarray(current_raw["sm_rz_m3m3"].values, dtype=np.float64),
             "vpd_mu": vpd_mu,
             "vpd_sigma": vpd_sigma,
+            "sm_mu": sm_mu,
+            "sm_sigma": sm_sigma,
+            "wb_prev2": np.ascontiguousarray(wb_prev2, dtype=np.float64),
+            "spei_1m_specs": spei_1m_specs,
             "spei_1m_vec": spei_1m_vec,
             "base_X_flash": np.ascontiguousarray(current_features[self.flash_feature_cols].values, dtype=np.float32),
             "base_X_seasonal": np.ascontiguousarray(current_features[self.seasonal_feature_cols].values, dtype=np.float32),
         }
-        self._snapshot_cache[base_year] = snap
+        self._snapshot_cache[cache_key] = snap
         return snap
 
     def _run_mc(self, snap, rain_delta, temp_delta, n_ensemble):
@@ -206,7 +248,7 @@ class KairosWorldModel:
             float(rain_delta), float(temp_delta), int(n_ensemble),
         )
 
-    def simulate_shock(self, rain_delta=0.0, temp_delta=0.0, base_year=2023, n_ensemble=500):
+    def simulate_shock(self, rain_delta=0.0, temp_delta=0.0, base_year=2023, n_ensemble=500, base_dekad=None):
         # OPTION 3 — KNOWN MODEL-SENSITIVITY LIMITATIONS (No retraining, no lag shifting):
         #   * flash_20d is dominated by frozen historical soil-moisture-memory lags
         #     (sma_lag1/2/3, sma_slope_3d) and is effectively invariant to vpd_z_t
@@ -217,21 +259,27 @@ class KairosWorldModel:
         #     primarily through spei_1m (34.05% seasonal_1m, 10.48% seasonal_3m).
         #   * Caveat: _prepare_snapshot currently caches spei_1m_vec at D=0.0 rather
         #     than shocked (P' - PET'). See HORIZON_LIMITATION_NOTES for exact numbers.
-        snap = self._prepare_snapshot(base_year)
+        snap = self._prepare_snapshot(base_year, base_dekad=base_dekad)
         res = self._run_mc(snap, rain_delta, temp_delta, n_ensemble)
 
-        sm_med = res[:, 0].astype(np.float32)
+        sm_med = res[:, 0]
+        sma_t_z = np.clip((sm_med - snap["sm_mu"]) / np.maximum(snap["sm_sigma"], 0.01), -CLIP_Z, CLIP_Z).astype(np.float32)
         vpd_z_new = ((res[:, 3] - snap["vpd_mu"]) / snap["vpd_sigma"]).astype(np.float32)
+
+        p_shock = snap["rain_mm"] * (1.0 + float(rain_delta) / 100.0)
+        pet_shock = snap["pet_mm"]
+        wb_3d_shock = snap["wb_prev2"] + (p_shock - pet_shock)
+        spei_1m_new = self._compute_spei_1m_vec(snap["spei_1m_specs"], wb_3d_shock)
 
         X_flash = snap["base_X_flash"].copy()
         X_flash[:, self._idx_vpd_z_t] = vpd_z_new
-        X_flash[:, self._idx_spei_1m] = snap["spei_1m_vec"]
+        X_flash[:, self._idx_spei_1m] = spei_1m_new
 
         X_seas = snap["base_X_seasonal"].copy()
-        X_seas[:, self._sidx_sma_t] = sm_med
+        X_seas[:, self._sidx_sma_t] = sma_t_z
         X_seas[:, self._sidx_vpd_z_t] = vpd_z_new
-        X_seas[:, self._sidx_sm_def] = (-sm_med) * vpd_z_new
-        X_seas[:, self._sidx_spei_1m] = snap["spei_1m_vec"]
+        X_seas[:, self._sidx_sm_def] = (-sma_t_z) * vpd_z_new
+        X_seas[:, self._sidx_spei_1m] = spei_1m_new
 
         return {
             "backend": "rust" if self.using_rust_backend else "numpy",
@@ -242,15 +290,15 @@ class KairosWorldModel:
                 "vpd_med": res[:, 3],
             },
             "flash_20d": {
-                "q50": self._flash_booster_q50.inplace_predict(X_flash),
+                "q50": self._predict_q50(self._flash_booster_q50, X_flash),
                 "limitation_note": HORIZON_LIMITATION_NOTES["flash_20d"],
             },
             "seasonal_1m": {
-                "q50": self._s1m_booster_q50.inplace_predict(X_seas) if self._s1m_booster_q50 is not None else None,
+                "q50": self._predict_q50(self._s1m_booster_q50, X_seas) if self._s1m_booster_q50 is not None else None,
                 "limitation_note": HORIZON_LIMITATION_NOTES["seasonal_1m"],
             },
             "seasonal_3m": {
-                "q50": self._s3m_booster_q50.inplace_predict(X_seas) if self._s3m_booster_q50 is not None else None,
+                "q50": self._predict_q50(self._s3m_booster_q50, X_seas) if self._s3m_booster_q50 is not None else None,
                 "limitation_note": HORIZON_LIMITATION_NOTES["seasonal_3m"],
             },
         }

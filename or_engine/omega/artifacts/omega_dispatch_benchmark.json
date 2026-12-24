@@ -1,0 +1,49 @@
+{
+  "periods": [
+    "fixture_2taluka_osrm"
+  ],
+  "policies": {
+    "greedy_nearest_dam": {
+      "status": "computed_fixture",
+      "mean_unserved_kl": 6.0,
+      "cvar_95_unserved_kl": 12.0,
+      "max_taluka_deprivation_pct": 100.0,
+      "total_tanker_km": 20.0,
+      "unserved_share": 0.5,
+      "dead_stock_violations": null
+    },
+    "nominal_milp_v3_1": {
+      "status": "computed_fixture",
+      "success": true,
+      "objective": 12.4,
+      "mean_unserved_kl": 6.0,
+      "cvar_95_unserved_kl": 12.0,
+      "max_taluka_deprivation_pct": 100.0,
+      "total_tanker_km": 20.0,
+      "runtime_ms": 38.77,
+      "dead_stock_violations": null
+    },
+    "kairos_or_omega": {
+      "status": "computed_fixture",
+      "success": true,
+      "objective": 12.4,
+      "mean_unserved_kl": 6.0,
+      "cvar_95_unserved_kl": 12.0,
+      "max_taluka_deprivation_pct": 100.0,
+      "total_tanker_km": 20.0,
+      "runtime_ms": 6.17,
+      "dead_stock_violations": null
+    },
+    "historical_2015_2016": {
+      "status": "pending_historical_slice"
+    },
+    "historical_2018": {
+      "status": "pending_historical_slice"
+    }
+  },
+  "provenance": {
+    "synthetic_gains": false,
+    "fixture": "2-taluka OSRM routing via two_stage_dro_cvar.py",
+    "historical_slices_loaded": false
+  }
+}
