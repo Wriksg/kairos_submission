@@ -1,0 +1,14 @@
+{
+  "fixed_y_star": [
+    1.0
+  ],
+  "lp_relaxation": {
+    "success": false,
+    "status": 2,
+    "message": "The problem is infeasible. (HiGHS Status 8: model_status is Infeasible; primal_status is None)",
+    "lp_objective": null,
+    "ineq_marginals": []
+  },
+  "pi_reservoir_storage_duals": [],
+  "mu_fleet_duals": []
+}
