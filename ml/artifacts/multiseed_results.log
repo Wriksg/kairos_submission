@@ -1,0 +1,50 @@
+S1 feature_path from S1_META: C:\Users\wriks\Videos\movies\kairos\data\processed\kairos_features_2002_2024.parquet
+Building Stage 3 causal physics features directly via ml/run_stage3_physics_residual.py...
+Stage 3 rows loaded: 41040
+
+==================== flash_20d ====================
+  [seed=42 S1 parity vs S1_META] got SS=+0.1665 (exp +0.1665) RMSE=1.2007 (exp 1.2007)
+  seed= 42 | S1 SS=+0.1665 RMSE=1.2007 PB=0.2531 Cov=91.70% W=3.782
+           | S2-S1: dSS=+0.0011 dRMSE=-0.0015 dPB=-0.0001 dRawCov=+0.41% dACIW=+0.0580
+           | S3-S1: dSS=-0.0026 dRMSE=+0.0038 dPB=-0.0036 dRawCov=+3.17% dACIW=+0.1537
+  seed=  7 | S1 SS=+0.1664 RMSE=1.2009 PB=0.2531 Cov=91.71% W=3.857
+           | S2-S1: dSS=+0.0018 dRMSE=-0.0027 dPB=-0.0004 dRawCov=+0.12% dACIW=+0.0101
+           | S3-S1: dSS=-0.0053 dRMSE=+0.0077 dPB=-0.0031 dRawCov=+2.61% dACIW=+0.0818
+  seed=123 | S1 SS=+0.1678 RMSE=1.1988 PB=0.2530 Cov=91.62% W=3.849
+           | S2-S1: dSS=-0.0023 dRMSE=+0.0032 dPB=+0.0003 dRawCov=-0.29% dACIW=+0.0580
+           | S3-S1: dSS=-0.0071 dRMSE=+0.0103 dPB=-0.0031 dRawCov=+2.53% dACIW=+0.1362
+  --- 3-seed summary ---
+    S2-S1: dSS=+0.0002±0.0018 (signs=[0.0011, 0.0018, -0.0023]) | dPB=-0.0001±0.0003 | dACIW=+0.0420±0.0226
+    S3-S1: dSS=-0.0050±0.0018 (signs=[-0.0026, -0.0053, -0.0071]) | dPB=-0.0033±0.0003 | dACIW=+0.1239±0.0306
+
+==================== seasonal_1m ====================
+  [seed=42 S1 parity vs S1_META] got SS=+0.1631 (exp +0.1631) RMSE=0.9067 (exp 0.9067)
+  seed= 42 | S1 SS=+0.1631 RMSE=0.9067 PB=0.2208 Cov=91.38% W=3.454
+           | S2-S1: dSS=+0.0036 dRMSE=-0.0039 dPB=+0.0022 dRawCov=-0.30% dACIW=+0.0182
+           | S3-S1: dSS=-0.0037 dRMSE=+0.0040 dPB=+0.0010 dRawCov=-0.10% dACIW=-0.0079
+  seed=  7 | S1 SS=+0.1644 RMSE=0.9053 PB=0.2208 Cov=91.32% W=3.458
+           | S2-S1: dSS=-0.0011 dRMSE=+0.0012 dPB=+0.0014 dRawCov=-0.04% dACIW=+0.0017
+           | S3-S1: dSS=-0.0077 dRMSE=+0.0083 dPB=+0.0009 dRawCov=-0.11% dACIW=-0.0067
+  seed=123 | S1 SS=+0.1667 RMSE=0.9027 PB=0.2207 Cov=91.33% W=3.453
+           | S2-S1: dSS=-0.0054 dRMSE=+0.0059 dPB=+0.0026 dRawCov=-0.09% dACIW=+0.0256
+           | S3-S1: dSS=-0.0046 dRMSE=+0.0050 dPB=+0.0003 dRawCov=-0.08% dACIW=-0.0066
+  --- 3-seed summary ---
+    S2-S1: dSS=-0.0010±0.0037 (signs=[0.0036, -0.0011, -0.0054]) | dPB=+0.0021±0.0005 | dACIW=+0.0152±0.0100
+    S3-S1: dSS=-0.0053±0.0017 (signs=[-0.0037, -0.0077, -0.0046]) | dPB=+0.0007±0.0003 | dACIW=-0.0071±0.0006
+
+==================== seasonal_3m ====================
+  [seed=42 S1 parity vs S1_META] got SS=+0.3290 (exp +0.3290) RMSE=1.3491 (exp 1.3491)
+  seed= 42 | S1 SS=+0.3290 RMSE=1.3491 PB=0.3161 Cov=92.54% W=4.573
+           | S2-S1: dSS=+0.0005 dRMSE=-0.0010 dPB=-0.0000 dRawCov=+0.36% dACIW=+0.0183
+           | S3-S1: dSS=+0.0002 dRMSE=-0.0004 dPB=-0.0006 dRawCov=+0.16% dACIW=-0.0024
+  seed=  7 | S1 SS=+0.3297 RMSE=1.3476 PB=0.3156 Cov=92.54% W=4.566
+           | S2-S1: dSS=-0.0014 dRMSE=+0.0029 dPB=+0.0002 dRawCov=+0.61% dACIW=+0.0187
+           | S3-S1: dSS=-0.0005 dRMSE=+0.0010 dPB=+0.0002 dRawCov=+0.43% dACIW=+0.0142
+  seed=123 | S1 SS=+0.3273 RMSE=1.3525 PB=0.3172 Cov=92.30% W=4.602
+           | S2-S1: dSS=+0.0003 dRMSE=-0.0007 dPB=-0.0001 dRawCov=-0.24% dACIW=-0.0155
+           | S3-S1: dSS=+0.0004 dRMSE=-0.0008 dPB=-0.0000 dRawCov=-0.29% dACIW=-0.0057
+  --- 3-seed summary ---
+    S2-S1: dSS=-0.0002±0.0009 (signs=[0.0005, -0.0014, 0.0003]) | dPB=-0.0000±0.0001 | dACIW=+0.0072±0.0160
+    S3-S1: dSS=+0.0000±0.0004 (signs=[0.0002, -0.0005, 0.0004]) | dPB=-0.0002±0.0004 | dACIW=+0.0021±0.0087
+
+Saved C:\Users\wriks\Videos\movies\kairos\ml\artifacts\multiseed_audit_le2016.json in 813.34s
