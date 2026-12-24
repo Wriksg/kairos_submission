@@ -71,17 +71,20 @@ def evaluate_equity_welfare(
     welfare_weights: np.ndarray | None = None,
     equity_mode: str = "distance_only",
     reserve_before_dead_stock: bool = True,
+    equity_alpha: float = 0.0,
 ) -> EquityWelfareResult:
     p2 = _load_pillar2()
     num_r = len(inp.reservoir_ids)
     num_j = len(inp.taluka_ids)
     horizons = inp.horizons
 
-    weights = (
+    base_weights = (
         np.asarray(welfare_weights, dtype=float)
         if welfare_weights is not None
         else build_default_welfare_weights(inp.taluka_ids, inp.round_trip_hours)
     )
+    alpha_eq = float(np.clip(equity_alpha, 0.0, 1.0))
+    weights = 1.0 + alpha_eq * (base_weights - 1.0)
 
     if equity_mode == "distance_only":
         res = p2.simulate_multiperiod_reservoir(inp, reserve_before_dead_stock=reserve_before_dead_stock)
