@@ -13,6 +13,15 @@ Layers exported per window:
 Output: GeoTIFFs to Drive folder 'kairos_part8_overlays', one per
 taluka per window per layer. Rendered into side-by-side PNGs locally
 in script 44 (after download).
+
+FIX (this version): VV/VH from COPERNICUS/S1_GRD are stored in dB
+(log scale, typically -25 to 0). The RVI formula 4*VH/(VV+VH) is only
+physically valid on linear power values. Previously vv/vh were used
+directly in dB form, causing vv+vh to approach zero or flip sign,
+producing non-physical RVI values (observed: -428 to 236 instead of
+the expected 0-2 range, affecting ~99% of pixels). Fix: convert dB to
+linear power (sigma0_lin = 10^(sigma0_dB/10)) before computing RVI,
+matching the conversion already specified in Part 2 of the playbook.
 """
 
 import ee
@@ -78,10 +87,16 @@ for window in WINDOWS:
         .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VV"))
         .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VH"))
     )
-    vv = s1.select("VV").mean()
-    vh = s1.select("VH").mean()
+    vv_db = s1.select("VV").mean()
+    vh_db = s1.select("VH").mean()
+
+    # Convert dB -> linear power before computing the ratio.
+    # sigma0_lin = 10^(sigma0_dB / 10)
+    vv_lin = ee.Image(10).pow(vv_db.divide(10))
+    vh_lin = ee.Image(10).pow(vh_db.divide(10))
+
     rvi_img = (
-        vh.multiply(4).divide(vv.add(vh))
+        vh_lin.multiply(4).divide(vv_lin.add(vh_lin))
         .updateMask(cropland_mask)
         .rename("sar_rvi_cropland")
         .clip(showcase_fc)
