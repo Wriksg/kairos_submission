@@ -34,3 +34,4 @@ data/raw/sentinel1_wcm/
 # Omega local simulation/equity sweep JSON sidecars
 or_engine/omega/artifacts/equity_welfare_6dekad*.json
 or_engine/omega/artifacts/multiperiod_dry_spell_6dekad.json
+data/processed/*.parquet
