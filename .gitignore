@@ -52,3 +52,7 @@ ml/artifacts/stage3_physics_residual/**/*.ubj
 data/raw/modis_lst/
 data/raw/era5_layer1_calib/
 data/raw/sentinel1_wcm/
+
+# Omega local simulation/equity sweep JSON sidecars
+or_engine/omega/artifacts/equity_welfare_6dekad*.json
+or_engine/omega/artifacts/multiperiod_dry_spell_6dekad.json
