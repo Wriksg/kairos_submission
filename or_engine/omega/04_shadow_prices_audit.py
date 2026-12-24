@@ -250,6 +250,7 @@ def run_audit(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
 
     # Fixed y* LP-relaxation duals (reservoir storage cap pi_r & fleet cap mu_r)
     # Variables: [u_near, u_far] with -u_near <= -12, -u_far <= -12, u_near + u_far >= 12
+    # Lower bounds: u_near >= 12, u_far >= 12; upper cap: u_near + u_far <= 30
     duals = extract_lp_relaxation_duals(
         c_stage2=np.array([1.0, 1.5]),
         A_ub=np.array([
@@ -257,7 +258,7 @@ def run_audit(root: Path) -> tuple[dict[str, Any], dict[str, Any]]:
             [0.0, -1.0],
             [1.0, 1.0],
         ]),
-        b_ub=np.array([-12.0, -12.0, 12.0]),
+        b_ub=np.array([-12.0, -12.0, 30.0]),
         bounds=[(0.0, None), (0.0, None)],
     )
     shadow_payload = {
