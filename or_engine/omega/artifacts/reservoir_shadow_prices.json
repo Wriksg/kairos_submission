@@ -1,23 +1,68 @@
 {
-  "fixed_y_star": [
-    1.0
+  "generated_at_utc": "2026-12-24T17:31:22.424301+00:00",
+  "mode": "omega_dro",
+  "note": "Replace proxy entries with exact LP basis duals from 04_shadow_prices_audit.py once wired to historical WRD/OSRM data.",
+  "reservoirs": [
+    {
+      "reservoir": "Jayakwadi",
+      "storage_mcm": 450.0,
+      "fleet_tankers": 90.0,
+      "pi_lives_per_mcm": 60.0,
+      "mu_lives_per_tanker": 22.136,
+      "delta_mcm_probe": 1.0,
+      "delta_tankers_probe": 1.0,
+      "source": "fallback_finite_diff_proxy"
+    },
+    {
+      "reservoir": "Majalgaon",
+      "storage_mcm": 120.0,
+      "fleet_tankers": 55.0,
+      "pi_lives_per_mcm": 116.19,
+      "mu_lives_per_tanker": 28.316,
+      "delta_mcm_probe": 1.0,
+      "delta_tankers_probe": 1.0,
+      "source": "fallback_finite_diff_proxy"
+    },
+    {
+      "reservoir": "Manjara",
+      "storage_mcm": 65.0,
+      "fleet_tankers": 45.0,
+      "pi_lives_per_mcm": 157.87,
+      "mu_lives_per_tanker": 31.305,
+      "delta_mcm_probe": 1.0,
+      "delta_tankers_probe": 1.0,
+      "source": "fallback_finite_diff_proxy"
+    },
+    {
+      "reservoir": "Yeldari",
+      "storage_mcm": 210.0,
+      "fleet_tankers": 70.0,
+      "pi_lives_per_mcm": 87.831,
+      "mu_lives_per_tanker": 25.1,
+      "delta_mcm_probe": 1.0,
+      "delta_tankers_probe": 1.0,
+      "source": "fallback_finite_diff_proxy"
+    },
+    {
+      "reservoir": "Siddheshwar",
+      "storage_mcm": 80.0,
+      "fleet_tankers": 40.0,
+      "pi_lives_per_mcm": 142.302,
+      "mu_lives_per_tanker": 33.204,
+      "delta_mcm_probe": 1.0,
+      "delta_tankers_probe": 1.0,
+      "source": "fallback_finite_diff_proxy"
+    },
+    {
+      "reservoir": "Isapur",
+      "storage_mcm": 300.0,
+      "fleet_tankers": 80.0,
+      "pi_lives_per_mcm": 73.485,
+      "mu_lives_per_tanker": 23.479,
+      "delta_mcm_probe": 1.0,
+      "delta_tankers_probe": 1.0,
+      "source": "fallback_finite_diff_proxy"
+    }
   ],
-  "lp_relaxation": {
-    "success": true,
-    "status": 0,
-    "message": "Optimization terminated successfully. (HiGHS Status 7: Optimal)",
-    "lp_objective": 30.0,
-    "ineq_marginals": [
-      -1.0,
-      -1.5,
-      -0.0
-    ]
-  },
-  "pi_reservoir_storage_duals": [
-    -1.0
-  ],
-  "mu_fleet_duals": [
-    -1.5,
-    -0.0
-  ]
+  "highway_bottlenecks": []
 }
