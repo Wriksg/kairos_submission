@@ -26,8 +26,15 @@ def test_airplane_mode_endpoints_and_latency():
     assert client.get("/api/v1/health").status_code == 200
     map_resp = client.get("/api/v1/map-state?base_year=2023&base_dekad=36")
     assert map_resp.status_code == 200
-    talukas = map_resp.json().get("talukas", [])
-    sample_taluka = talukas[0]["id"] if talukas and isinstance(talukas[0], dict) else (talukas[0] if talukas else "MH_01")
+    payload = map_resp.json()
+    sim_ids = payload.get("simulation", {}).get("taluka_ids", [])
+    talukas = payload.get("talukas", [])
+    if sim_ids:
+        sample_taluka = str(sim_ids[0])
+    elif talukas and isinstance(talukas[0], dict):
+        sample_taluka = str(talukas[0].get("taluka_id") or talukas[0].get("code") or talukas[0].get("slug") or "MH_01")
+    else:
+        sample_taluka = str(talukas[0]) if talukas else "MH_01"
 
     sim_samples: list[float] = []
     for _ in range(10):
