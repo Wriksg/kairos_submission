@@ -33,10 +33,18 @@ pub fn rollout_soil_water_mc<'py>(
                 let es = 0.6108 * ((17.27 * t_shock) / (t_shock + 237.3)).exp();
                 let ea = 0.6108 * ((17.27 * td[i]) / (td[i] + 237.3)).exp();
                 let vpd = (es - ea).max(0.0);
+                // Deliberate no-op baseline guard: when temp_delta_c == 0.0, MC random temperature
+                // draws (dist_t) do not perturb PET — PET uses unperturbed pet[i] directly so
+                // (0, 0) is bit-identical. PET' temperature scaling applies only to explicit temp_delta_c != 0.
+                let pet_shock = if temp_delta_c == 0.0 {
+                    pet[i]
+                } else {
+                    (pet[i] * ((t[i] + temp_delta_c + 17.8) / (t[i] + 17.8).max(1e-6))).max(0.0)
+                };
                 let s_now = sm[i] * 280.0;
                 let s_max = 126.0;
                 let s_min = 28.0;
-                let aet = pet[i] * ((s_now - s_min) / (s_max - s_min)).max(0.0).min(1.0);
+                let aet = pet_shock * ((s_now - s_min) / (s_max - s_min)).max(0.0).min(1.0);
                 let s_next = (s_now + p_shock - aet).clamp(s_min, s_max);
                 ensemble_sm.push(s_next / 280.0);
                 ensemble_vpd.push(vpd);

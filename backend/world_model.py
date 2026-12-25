@@ -54,9 +54,9 @@ HORIZON_LIMITATION_NOTES = {
         "(sensitivity sweep [-2.06,+1.98] moved q50 by 0.8521, or 34.05% of the 2017-2023 "
         "p05-p95 span of 2.5027), NOT through soil-moisture/heat features: sma_t (0.23%), "
         "sm_deficit_x_vpd (0.13%), and vpd_z_t (0.27%) are near-flat on Taluka_0. "
-        "Known wiring caveat: _prepare_snapshot currently caches spei_1m_vec using "
-        "D=0.0 rather than shocked (P'-PET'); dynamic shocked spei_1m propagation is "
-        "required before interpreting shock deltas on this horizon."
+        "Shock wiring: simulate_shock dynamically propagates both rain_delta and "
+        "temp_delta into D' = P' - PET' (PET' = PET * (T' + 17.8) / (T + 17.8)) and "
+        "recomputes spei_1m; lagged/3m features (spei_3m, pet_anom_t, tmax_anom_t, lags) remain at baseline."
     ),
     "seasonal_3m": (
         "seasonal_3m shows weak-to-moderate relative sensitivity to spei_1m (10.48% of "
@@ -64,8 +64,8 @@ HORIZON_LIMITATION_NOTES = {
         "at sma_t=0.10), while sm_deficit_x_vpd (0.00%) and vpd_z_t (0.96%) are flat. "
         "Note that its entire 2017-2023 q50 p05-p95 prediction span is compressed to "
         "0.0406 ([-0.0321, +0.0085]), so absolute shock deltas remain very small. "
-        "Known wiring caveat: _prepare_snapshot currently caches spei_1m_vec using "
-        "D=0.0 rather than shocked (P'-PET')."
+        "Shock wiring: simulate_shock dynamically propagates both rain_delta and "
+        "temp_delta into PET' and spei_1m (spei_3m, pet_anom_t, tmax_anom_t, and lags remain at baseline)."
     ),
 }
 
@@ -84,9 +84,17 @@ def _rollout_soil_water_mc_numpy(
     ea = 0.6108 * np.exp((17.27 * td_c[:, None]) / (td_c[:, None] + 237.3))
     vpd = np.maximum(0.0, es - ea)
 
+    # Deliberate no-op baseline guard: when temp_delta_c == 0.0, MC random temperature
+    # draws (dist_t) do not perturb PET — PET uses unperturbed pet_mm directly so
+    # (0, 0) is bit-identical. PET' temperature scaling applies only to explicit temp_delta_c != 0.
+    pet_shock = (
+        pet_mm[:, None]
+        if temp_delta_c == 0.0
+        else np.maximum(0.0, pet_mm[:, None] * ((tmean_c[:, None] + temp_delta_c + 17.8) / np.maximum(tmean_c[:, None] + 17.8, 1e-6)))
+    )
     s_now = sm_rz[:, None] * 280.0
     s_min, s_max = 28.0, 126.0
-    aet = pet_mm[:, None] * np.clip((s_now - s_min) / (s_max - s_min), 0.0, 1.0)
+    aet = pet_shock * np.clip((s_now - s_min) / (s_max - s_min), 0.0, 1.0)
     s_next = np.clip(s_now + p_shock - aet, s_min, s_max) / 280.0
 
     sm_sorted = np.sort(s_next, axis=1)
@@ -319,8 +327,8 @@ class KairosWorldModel:
         #     sm_deficit_x_vpd, or vpd_z_t (all <= 0.96% except seasonal_3m sma_t at
         #     29.61% of a compressed 0.0406 span). Meaningful shock sensitivity flows
         #     primarily through spei_1m (34.05% seasonal_1m, 10.48% seasonal_3m).
-        #   * Caveat: _prepare_snapshot currently caches spei_1m_vec at D=0.0 rather
-        #     than shocked (P' - PET'). See HORIZON_LIMITATION_NOTES for exact numbers.
+        #   * Shocked spei_1m is recomputed dynamically from (P' - PET') with
+        #     PET' = PET * (T' + 17.8) / (T + 17.8) in both MC rollout and SPEI-1m.
         snap = self._prepare_snapshot(base_year, base_dekad=base_dekad)
         res = self._run_mc(snap, rain_delta, temp_delta, n_ensemble)
 
@@ -329,7 +337,8 @@ class KairosWorldModel:
         vpd_z_new = ((res[:, 3] - snap["vpd_mu"]) / snap["vpd_sigma"]).astype(np.float32)
 
         p_shock = snap["rain_mm"] * (1.0 + float(rain_delta) / 100.0)
-        pet_shock = snap["pet_mm"]
+        t_shock_mean = snap["tmean_c"] + float(temp_delta)
+        pet_shock = np.maximum(0.0, snap["pet_mm"] * ((t_shock_mean + 17.8) / np.maximum(snap["tmean_c"] + 17.8, 1e-6)))
         wb_3d_shock = snap["wb_prev2"] + (p_shock - pet_shock)
         spei_1m_new = self._compute_spei_1m_vec(snap["spei_1m_specs"], wb_3d_shock)
 
@@ -375,7 +384,9 @@ class KairosWorldModel:
             t2 = time.perf_counter()
             X = snap["base_X_flash"].copy()
             X[:, self._idx_vpd_z_t] = ((res[:, 3] - snap["vpd_mu"]) / snap["vpd_sigma"]).astype(np.float32)
-            X[:, self._idx_spei_1m] = snap["spei_1m_vec"]
+            p_shock = snap["rain_mm"] * (1.0 + float(rain_delta) / 100.0)
+            pet_shock = np.maximum(0.0, snap["pet_mm"] * ((snap["tmean_c"] + float(temp_delta) + 17.8) / np.maximum(snap["tmean_c"] + 17.8, 1e-6)))
+            X[:, self._idx_spei_1m] = self._compute_spei_1m_vec(snap["spei_1m_specs"], snap["wb_prev2"] + (p_shock - pet_shock))
             t3 = time.perf_counter()
             preds = self._flash_booster_q50.inplace_predict(X)
             t4 = time.perf_counter()
