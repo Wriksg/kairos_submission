@@ -150,11 +150,10 @@ def build_production_dispatch_problem(
         budget_inr=float(budget_inr),
         tanker_volume_kl=float(tanker_volume_kl),
         drought_risk_gate=float(drought_risk_gate),
-        allocation_fraction=float(allocation_fraction),
         v_daily_avail_kl=v_daily_avail_kl,
-        current_live_storage_mcm=live_mcm,
+        reservoir_live_storage_mcm=live_mcm,
         reservoir_design_storage_mcm=design_mcm,
-        min_reserve_mcm=float(min_reserve_mcm),
+        reservoir_dead_storage_mcm=np.full_like(live_mcm, float(min_reserve_mcm), dtype=float),
         rainfed_cropland_km2_standin=cropland_km2,
         provenance=(
             f"PRODUCTION_ADAPTER: world_model({horizon}, base={base_year}-d{base_dekad}, "

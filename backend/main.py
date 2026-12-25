@@ -21,3 +21,6 @@ def health():
         "horizons": list(HORIZONS),
         "boot_time_ms": BOOT_MS,
     }
+from backend.routers.v3_1 import router as v3_1_router
+
+app.include_router(v3_1_router)
