@@ -1,11 +1,12 @@
 {
   "_meta": {
-    "note": "Population/cropland are placeholder estimates pending Arnab's WorldPop/WorldCover exports \u2014 DO NOT use in final benchmark numbers for the pitch.",
+    "note": "Real WorldCover v200 (cropland_km2, cropland_pct) and WorldPop (population_total) exports across 76 canonical MH_* Marathwada talukas. Note: population_total reflects total (not rural-only) population.",
     "taluka_count": 76,
-    "standin_columns": [
-      "rural_population_STANDIN",
-      "rainfed_cropland_km2_STANDIN"
-    ],
-    "coordinate_status": "HQ towns (spot-checked; re-verify non-indexed rows before final freeze)"
+    "standin_columns": [],
+    "sources": {
+      "cropland": "ESA WorldCover v200 (Class 40)",
+      "population": "WorldPop 100m Unconstrained (population_total)"
+    },
+    "coordinate_status": "Taluka polygon centroids (verified 76 MH_* rows)"
   }
 }
