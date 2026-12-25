@@ -31,12 +31,33 @@ def derive_demand_kl_standin(
 _NAME_TO_RESERVOIR_ID: dict[str, str] = {
     "jayakwadi (paithan)": "RES_JAY",
     "jayakwadi": "RES_JAY",
+    "res jay": "RES_JAY",
     "yeldari": "RES_YEL",
+    "res yel": "RES_YEL",
     "majalgaon": "RES_MAJ",
+    "res maj": "RES_MAJ",
     "manjara": "RES_MAN",
+    "res man": "RES_MAN",
     "lower terna": "RES_TER",
+    "lower_terna": "RES_TER",
+    "res ter": "RES_TER",
     "vishnupuri": "RES_VIS",
+    "res vis": "RES_VIS",
 }
+
+
+def normalize_reservoir_id(raw_id: str) -> str:
+    cleaned = str(raw_id or "").strip()
+    if not cleaned:
+        raise ValueError("Empty reservoir ID")
+    upper = cleaned.upper()
+    if upper in {"RES_JAY", "RES_YEL", "RES_MAJ", "RES_MAN", "RES_TER", "RES_VIS"}:
+        return upper
+    normalized = " ".join(cleaned.lower().replace("_", " ").split())
+    mapped = _NAME_TO_RESERVOIR_ID.get(cleaned.lower()) or _NAME_TO_RESERVOIR_ID.get(normalized)
+    if mapped:
+        return mapped
+    raise ValueError(f"Unknown reservoir ID: {raw_id!r}")
 
 
 def _resolve_reservoir_id(rec: dict[str, Any], idx: int) -> str:
@@ -44,7 +65,8 @@ def _resolve_reservoir_id(rec: dict[str, Any], idx: int) -> str:
     if explicit_id:
         return str(explicit_id)
     name = str(rec.get("name") or "").strip()
-    mapped = _NAME_TO_RESERVOIR_ID.get(name.lower())
+    normalized = " ".join(name.lower().replace("_", " ").split())
+    mapped = _NAME_TO_RESERVOIR_ID.get(name.lower()) or _NAME_TO_RESERVOIR_ID.get(normalized)
     return mapped if mapped else f"RES_{idx}"
 
 
