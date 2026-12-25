@@ -36,12 +36,21 @@ def test_airplane_mode_endpoints_and_latency():
     else:
         sample_taluka = str(talukas[0]) if talukas else "MH_01"
 
+    shock_payload = {
+        "rain_delta": -20.0,
+        "temp_delta": 1.5,
+        "base_year": 2023,
+        "base_dekad": 36,
+        "n_ensemble": 50,
+    }
+    assert client.post("/api/v1/simulate-what-if", json=shock_payload).status_code == 200
+
     sim_samples: list[float] = []
-    for _ in range(10):
+    for _ in range(20):
         t0 = time.perf_counter()
         r = client.post(
             "/api/v1/simulate-what-if",
-            json={"rain_delta": -20.0, "temp_delta": 1.5, "base_year": 2023, "base_dekad": 36, "n_ensemble": 50},
+            json=shock_payload,
         )
         sim_samples.append((time.perf_counter() - t0) * 1000.0)
         assert r.status_code == 200
