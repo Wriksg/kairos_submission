@@ -31,19 +31,13 @@ def derive_demand_kl_standin(
 _NAME_TO_RESERVOIR_ID: dict[str, str] = {
     "jayakwadi (paithan)": "RES_JAY",
     "jayakwadi": "RES_JAY",
-    "res jay": "RES_JAY",
     "yeldari": "RES_YEL",
-    "res yel": "RES_YEL",
     "majalgaon": "RES_MAJ",
-    "res maj": "RES_MAJ",
     "manjara": "RES_MAN",
-    "res man": "RES_MAN",
     "lower terna": "RES_TER",
-    "lower_terna": "RES_TER",
-    "res ter": "RES_TER",
     "vishnupuri": "RES_VIS",
-    "res vis": "RES_VIS",
 }
+
 
 
 def normalize_reservoir_id(raw_id: str) -> str:
@@ -58,16 +52,6 @@ def normalize_reservoir_id(raw_id: str) -> str:
     if mapped:
         return mapped
     raise ValueError(f"Unknown reservoir ID: {raw_id!r}")
-
-
-def _resolve_reservoir_id(rec: dict[str, Any], idx: int) -> str:
-    explicit_id = rec.get("reservoir_id") or rec.get("code") or rec.get("id")
-    if explicit_id:
-        return str(explicit_id)
-    name = str(rec.get("name") or "").strip()
-    normalized = " ".join(name.lower().replace("_", " ").split())
-    mapped = _NAME_TO_RESERVOIR_ID.get(name.lower()) or _NAME_TO_RESERVOIR_ID.get(normalized)
-    return mapped if mapped else f"RES_{idx}"
 
 
 def load_verified_live_storage_mcm(
@@ -108,79 +92,57 @@ def load_verified_live_storage_mcm(
         live_by_id[rid] = value
 
     return live_by_id
+def _resolve_reservoir_id(rec: dict[str, Any], idx: int) -> str:
+    explicit_id = rec.get("reservoir_id") or rec.get("code") or rec.get("id")
+    if explicit_id:
+        return str(explicit_id)
+    name = str(rec.get("name") or "").strip()
+    mapped = _NAME_TO_RESERVOIR_ID.get(name.lower())
+    return mapped if mapped else f"RES_{idx}"
 
 
 def load_reservoir_catalog(
     reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
     allocation_fraction: float = 0.05,
-    current_live_storage_mcm: dict[str, float] | None = None,
-    current_gross_storage_mcm: dict[str, float] | None = None,
-    min_reserve_mcm: float = 0.0,
-    dead_storage_mcm: dict[str, float] | None = None,
-    allow_legacy_design_cap_fallback: bool = False,
 ) -> tuple[dict[str, float], dict[str, str]]:
-    """Return daily extraction caps in kL, using separate scenario snapshots."""
-    if current_live_storage_mcm is not None and current_gross_storage_mcm is not None:
-        raise ValueError("Supply current live OR current gross storage, not both")
-
+    """Return storage-aware daily extraction caps (kL/day) and names by reservoir ID."""
     path = Path(reservoirs_path)
     if not path.exists():
         return {}, {}
-
     payload = json.loads(path.read_text(encoding="utf-8"))
     records = payload.get("reservoirs", payload) if isinstance(payload, dict) else payload
-
     avail_by_id: dict[str, float] = {}
     names_by_id: dict[str, str] = {}
-
     if isinstance(records, list):
         for idx, rec in enumerate(records):
             if not isinstance(rec, dict):
                 continue
-
             rid = _resolve_reservoir_id(rec, idx)
-            names_by_id[rid] = str(rec.get("name") or rid)
-
-            design = rec.get("designed_live_storage_mcm")
-            if design is None:
-                avail_by_id[rid] = 0.0
-                continue
-
-            design = float(design)
-            live = (current_live_storage_mcm or {}).get(rid)
-            gross = (current_gross_storage_mcm or {}).get(rid)
-
-            if live is not None:
-                usable = max(0.0, float(live) - float(min_reserve_mcm))
-            elif gross is not None:
-                dead = float((dead_storage_mcm or {}).get(rid, 0.0))
-                usable = max(
-                    0.0,
-                    float(gross) - dead - float(min_reserve_mcm),
+            display_name = str(rec.get("name") or rid)
+            names_by_id[rid] = display_name
+            design_mcm = rec.get("designed_live_storage_mcm")
+            if design_mcm is not None:
+                # If a current live-storage observation is absent, retain the
+                # legacy full-design-storage assumption. Historical presets are
+                # deliberately not treated as current observations.
+                live_mcm = rec.get("live_storage_mcm", design_mcm)
+                dead_mcm = rec.get("dead_storage_mcm", 0.0)
+                avail_mcm = min(
+                    float(allocation_fraction) * float(design_mcm),
+                    max(0.0, float(live_mcm) - float(dead_mcm)),
                 )
-            elif allow_legacy_design_cap_fallback:
-                usable = design
-            else:
-                usable = 0.0
-
-            avail_mcm = min(float(allocation_fraction) * design, usable)
-            avail_by_id[rid] = avail_mcm * 1e6
-
+                avail_by_id[rid] = avail_mcm * 1e6
     return avail_by_id, names_by_id
 
 
 def load_reservoir_daily_avail_kl(
     reservoirs_path: str | Path = "data/processed/reservoirs_marathwada.json",
     allocation_fraction: float = 0.05,
-    snapshot_path: str | Path = "data/processed/reservoir_storage_current.json",
 ) -> dict[str, float]:
-    """Return verified-current-storage daily extraction caps in kL/day."""
-    live_storage = load_verified_live_storage_mcm(snapshot_path)
-
+    """Return storage-aware daily extraction caps in kL/day by reservoir ID."""
     avail_by_id, _ = load_reservoir_catalog(
         reservoirs_path=reservoirs_path,
         allocation_fraction=allocation_fraction,
-        current_live_storage_mcm=live_storage,
     )
     return avail_by_id
 
@@ -207,16 +169,12 @@ class DispatchProblem:
     stressed_fraction_standin: np.ndarray | None = None
     lpcd_standin: float = 55.0
     max_demand_saturation: float = 1.0
-    allocation_fraction: float = 0.05
-    # Per-reservoir daily extraction cap (kL/day) from live-storage rule.
+    # Per-reservoir daily extraction cap (kL/day) from 5% live-storage rule.
     v_daily_avail_kl: np.ndarray | None = None
-    # Scenario/date snapshot inputs (MCM), separate from static dam metadata.
-    current_live_storage_mcm: np.ndarray | None = None
-    current_gross_storage_mcm: np.ndarray | None = None
+    # Optional current storage inputs (MCM); dead stock defaults to zero.
+    reservoir_live_storage_mcm: np.ndarray | None = None
     reservoir_dead_storage_mcm: np.ndarray | None = None
     reservoir_design_storage_mcm: np.ndarray | None = None
-    min_reserve_mcm: float = 0.0
-    allow_legacy_design_cap_fallback: bool = False
     # Fodder (f_j in ₹ Lakhs, shape (T,))
     rainfed_cropland_km2_standin: np.ndarray | None = None
     fodder_max_lakhs_standin: np.ndarray | None = None
@@ -227,63 +185,24 @@ class DispatchProblem:
     def resolved_v_daily_avail_kl(self) -> np.ndarray:
         if self.v_daily_avail_kl is not None:
             return np.asarray(self.v_daily_avail_kl, dtype=float)
-
-        count = len(self.reservoir_ids)
-
-        if self.current_live_storage_mcm is not None and self.current_gross_storage_mcm is not None:
-            raise ValueError("Supply current live OR current gross storage, not both")
-
-        if self.current_live_storage_mcm is not None or self.current_gross_storage_mcm is not None:
+        if self.reservoir_live_storage_mcm is not None:
             if self.reservoir_design_storage_mcm is None:
-                raise ValueError("reservoir_design_storage_mcm is required with storage snapshots")
-
+                raise ValueError(
+                    "reservoir_design_storage_mcm is required when current live storage is supplied"
+                )
             design = np.asarray(self.reservoir_design_storage_mcm, dtype=float)
-            if design.shape != (count,):
-                raise ValueError("Reservoir design storage must have shape (number of reservoirs,)")
-            if np.any(~np.isfinite(design)) or np.any(design < 0):
-                raise ValueError("Reservoir design storage must be finite and non-negative")
-
-            if self.current_live_storage_mcm is not None:
-                current = np.asarray(self.current_live_storage_mcm, dtype=float)
-                if current.shape != (count,):
-                    raise ValueError("Current live storage must have shape (number of reservoirs,)")
-                # WRD/CWC live storage is already net of dead storage.
-                usable = np.maximum(0.0, current - self.min_reserve_mcm)
-            else:
-                current = np.asarray(self.current_gross_storage_mcm, dtype=float)
-                if current.shape != (count,):
-                    raise ValueError("Current gross storage must have shape (number of reservoirs,)")
-                dead = (
-                    np.zeros(count, dtype=float)
-                    if self.reservoir_dead_storage_mcm is None
-                    else np.asarray(self.reservoir_dead_storage_mcm, dtype=float)
-                )
-                if dead.shape != (count,):
-                    raise ValueError("Dead storage must have shape (number of reservoirs,)")
-                usable = np.maximum(0.0, current - dead - self.min_reserve_mcm)
-
-            if np.any(~np.isfinite(current)) or np.any(current < 0):
-                raise ValueError("Current storage must be finite and non-negative")
-            return np.minimum(self.allocation_fraction * design, usable) * 1e6
-
-        if self.allow_legacy_design_cap_fallback:
-            design = self.reservoir_design_storage_mcm
-            if design is None:
-                loaded, _ = load_reservoir_catalog(
-                    allocation_fraction=self.allocation_fraction,
-                    allow_legacy_design_cap_fallback=True,
-                )
-                return np.asarray(
-                    [loaded.get(rid, 0.0) for rid in self.reservoir_ids],
-                    dtype=float,
-                )
-            design = np.asarray(design, dtype=float)
-            if design.shape != (count,):
-                raise ValueError("Reservoir design storage must have shape (number of reservoirs,)")
-            return np.maximum(0.0, self.allocation_fraction * design) * 1e6
-
-        # Fail closed: static metadata is not evidence of current water.
-        return np.zeros(count, dtype=float)
+            live = np.asarray(self.reservoir_live_storage_mcm, dtype=float)
+            dead = (
+                np.zeros_like(live)
+                if self.reservoir_dead_storage_mcm is None
+                else np.asarray(self.reservoir_dead_storage_mcm, dtype=float)
+            )
+            if not (design.shape == live.shape == dead.shape == (len(self.reservoir_ids),)):
+                raise ValueError("Reservoir storage arrays must have shape (number of reservoirs,)")
+            return np.minimum(0.05 * design, np.maximum(0.0, live - dead)) * 1e6
+        loaded_by_id, _ = load_reservoir_catalog()
+        vals = [float(loaded_by_id.get(rid, self.reservoir_cap_kl[i])) for i, rid in enumerate(self.reservoir_ids)]
+        return np.asarray(vals, dtype=float)
 
     def resolved_demand_kl(self) -> np.ndarray:
         if self.rural_population_standin is not None and self.stressed_fraction_standin is not None:
@@ -752,7 +671,6 @@ def solve_with_sensitivity(
             "route_shifts": route_shifts,
         },
     }
-
 
 def dispatch_relief_problem(
     prob: DispatchProblem,
