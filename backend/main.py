@@ -84,6 +84,13 @@ def _taluka_meta_lookup() -> dict[str, tuple[str, str]]:
     return out
 
 
+_SCORED_TALUKAS_CACHE={}
+def _score_talukas_cached(state, slice_df, horizon):
+ k=(id(state),str(getattr(state,"root_dir","")),str(horizon),str(slice_df.attrs.get("date","") if hasattr(slice_df,"attrs") else ""),len(slice_df))
+ c=_SCORED_TALUKAS_CACHE.get(k)
+ if c is not None: return [dict(r) for r in c]
+ r=_score_talukas(state,slice_df,horizon); _SCORED_TALUKAS_CACHE[k]=[dict(x) for x in r]; return [dict(x) for x in r]
+
 def _score_talukas(state: AppState, slice_df: pd.DataFrame, horizon: HorizonType) -> list[dict[str, Any]]:
     q_half = float(state.aci_state.get("q_half_width", 0.25) or 0.25)
     booster = state.models.get(horizon)
@@ -184,7 +191,7 @@ async def map_state(
 ) -> dict[str, Any]:
     st = _state()
     slice_df = _slice_date(st, date)
-    talukas = _score_talukas(st, slice_df, horizon)
+    talukas = _score_talukas_cached(st, slice_df, horizon)
     return sanitize_json({
         "date": date,
         "horizon": horizon,
@@ -274,7 +281,7 @@ def _run_world_model_shock(st: AppState, req: WhatIfRequest) -> tuple[list[dict[
         return cached_pair
 
     slice_df = _slice_date(st, req.date)
-    baseline = _score_talukas(st, slice_df, req.horizon)
+    baseline = _score_talukas_cached(st, slice_df, req.horizon)
 
     try:
         from backend.world_model import KairosWorldModel
@@ -374,7 +381,7 @@ async def optimize_dispatch(req: OptimizeDispatchRequest) -> dict[str, Any]:
         _, talukas = _run_world_model_shock(st, req.what_if)
     else:
         slice_df = _slice_date(st, req.date)
-        talukas = _score_talukas(st, slice_df, req.horizon)
+        talukas = _score_talukas_cached(st, slice_df, req.horizon)
 
     try:
         from backend.dispatch_adapter import build_dispatch_problem
@@ -458,7 +465,7 @@ async def export_briefing(
 ):
     st = _state()
     slice_df = _slice_date(st, date)
-    scored = sorted(_score_talukas(st, slice_df, horizon), key=lambda x: x["prob_sev"], reverse=True)[:15]
+    scored = sorted(_score_talukas_cached(st, slice_df, horizon), key=lambda x: x["prob_sev"], reverse=True)[:15]
 
     if fmt == "csv":
         buf = io.StringIO()
