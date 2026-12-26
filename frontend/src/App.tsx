@@ -1,4 +1,4 @@
-import { fetchValidationSummary, getExportBriefingUrl, postOptimizeDispatch, postSimulateWhatIf } from './lib/api'
+import { fetchMapState, fetchTalukaExplain, fetchValidationSummary, getExportBriefingUrl, mapHorizon, postOptimizeDispatch, postSimulateWhatIf } from './lib/api'
 import { useMemo, useState, useEffect, type CSSProperties, type ReactNode } from 'react'
 import {
   Activity,
@@ -147,8 +147,14 @@ function TalukaRail({ selectedId, setSelectedId, query, setQuery }: { selectedId
 }
 
 function MapStage({ selected, setSelected, opacity, setOpacity, showSar, setShowSar, dispatchRun }: { selected: Taluka; setSelected: (item: Taluka) => void; opacity: number; setOpacity: (value: number) => void; showSar: boolean; setShowSar: (value: boolean) => void; dispatchRun: boolean }) {
+  const [mapSource, setMapSource] = useState<'local' | 'live'>('local')
+  useEffect(() => {
+    fetchMapState('2018-10-11', 'flash_20d')
+      .then(() => setMapSource('live'))
+      .catch(() => setMapSource('local'))
+  }, [])
   return <section className="map-stage">
-    <div className="map-toolbar-top"><span className="map-title"><MapPin size={14} /> Marathwada risk surface</span><span className="map-meta">Local bundle · updated 07:10 IST</span></div>
+    <div className="map-toolbar-top"><span className="map-title"><MapPin size={14} /> Marathwada risk surface</span><span className="map-meta">{mapSource === 'live' ? 'Live API · /api/v1/map-state' : 'Local bundle · updated 07:10 IST'}</span></div>
     <div className="map-content">
       <svg className="risk-map" viewBox="0 0 1000 620" role="img" aria-label="Marathwada taluka drought risk surface. Latur is severe with 82 percent probability of severe drought.">
         <defs>
@@ -208,6 +214,23 @@ function describeGaugeArc(cx: number, cy: number, radius: number, startAngle: nu
 }
 
 function InspectorPanel({ selected, horizon }: { selected: Taluka; horizon: Horizon }) {
+  const [liveProb, setLiveProb] = useState<number | null>(null)
+  const [liveSpei, setLiveSpei] = useState<number | null>(null)
+  useEffect(() => {
+    let active = true
+    setLiveProb(null)
+    setLiveSpei(null)
+    fetchTalukaExplain(selected.id, '2018-10-11', mapHorizon(horizon))
+      .then((res) => {
+        if (!active) return
+        if (typeof res?.prob_severe === 'number') setLiveProb(res.prob_severe)
+        if (typeof res?.spei === 'number') setLiveSpei(res.spei)
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [selected.id, horizon])
+  const displayProb = liveProb ?? selected.probSev
+  const displaySpei = liveSpei ?? selected.spei
   const history = [0.34, 0.4, 0.37, 0.49, 0.45, 0.52, 0.57, 0.63, 0.61, selected.probSev - 0.06, selected.probSev - 0.01, selected.probSev]
   const projected = [selected.probSev, Math.min(0.96, selected.probSev + 0.04), Math.min(0.97, selected.probSev + 0.09), Math.min(0.98, selected.probSev + 0.06), Math.min(0.99, selected.probSev + 0.02)]
   const points = history.map((v, i) => `${i * 24},${105 - v * 86}`).join(' ')
@@ -220,7 +243,7 @@ function InspectorPanel({ selected, horizon }: { selected: Taluka; horizon: Hori
     { category: 'watch', start: 72, end: 36 },
     { category: 'normal', start: 36, end: 0 },
   ]
-  return <div className="drawer-content inspector-panel"><div className="drawer-heading"><div><span className="eyebrow">Inspector · {horizon === 'flash' ? '20-day flash' : horizon === 'month' ? '1-month horizon' : '3-month horizon'}</span><h2>{selected.name}</h2></div><IconButton label="More inspector details"><MoreHorizontal size={18} /></IconButton></div><div className="risk-headline"><div><span className="eyebrow">Probability of severe drought</span><div className="risk-number">{Math.round(selected.probSev * 100)}<small>%</small></div></div><SeverityBadge category={selected.category} probability={selected.probSev} /></div><div className="spei-card"><div className="card-label"><span>SPEI index gauge</span><span className="source-pill">−3 to +1</span></div><div className="gauge-wrap clean-gauge"><svg viewBox="0 0 260 132" aria-label={`${selected.name} SPEI gauge at ${selected.spei.toFixed(2)}`}><path d={describeGaugeArc(130, 106, 86, 180, 0)} className="gauge-base" />{gaugeZones.map((zone) => <path key={zone.category} d={describeGaugeArc(130, 106, 86, zone.start, zone.end)} className="gauge-segment" style={{ stroke: severityMeta[zone.category].color }} />)}<line x1="130" y1="106" x2={130 + Math.cos((gaugeAngle * Math.PI) / 180) * 68} y2={106 - Math.sin((gaugeAngle * Math.PI) / 180) * 68} className="gauge-needle" /><circle cx="130" cy="106" r="5" className="gauge-center" /><text x="37" y="127">−3</text><text x="80" y="32">−2</text><text x="123" y="20">−1.5</text><text x="175" y="32">−0.5</text><text x="216" y="127">+1</text></svg><div className="gauge-reading"><strong>{selected.spei.toFixed(2)}</strong><span>SPEI₁ₘ · {severityMeta[selected.category].label}</span></div></div></div><div className="fan-card"><div className="card-label"><span>12-dekad outlook</span><button className="table-link">View as table</button></div><div className="chart-legend"><span><i className="legend-line" />Observed</span><span><i className="legend-line dashed" />Forecast</span><span><i className="legend-band" />90% ACI</span></div><svg className="fan-chart" viewBox="0 0 360 126" role="img" aria-label={`${selected.name}, ${severityMeta[selected.category].label} category, ${Math.round(selected.probSev * 100)} percent probability of severe drought.`}><line x1="0" y1="105" x2="360" y2="105" className="chart-axis" /><line x1="264" y1="8" x2="264" y2="110" className="now-line" /><text x="256" y="15" className="now-label">now</text><path d="M0 84 L24 75 L48 82 L72 67 L96 73 L120 60 L144 55 L168 49 L192 51 L216 40 L240 38 L264 34 L264 92 L240 88 L216 88 L192 91 L168 95 L144 98 L120 102 L96 104 L72 108 L48 109 L24 110 L0 110Z" className="chart-band" /><polyline points={points} className="observed-line" /><polyline points={forecastPoints} className="forecast-line" /></svg><div className="chart-axis-labels"><span>−12 dekads</span><span>Now</span><span>+{horizon === 'flash' ? '2' : horizon === 'month' ? '3' : '9'} dekads</span></div></div><p className="source-note">ERA5-Land, CHIRPS, MODIS MOD13Q1 — updated through dekad 29, 2018.</p></div>
+  return <div className="drawer-content inspector-panel"><div className="drawer-heading"><div><span className="eyebrow">Inspector · {horizon === 'flash' ? '20-day flash' : horizon === 'month' ? '1-month horizon' : '3-month horizon'}</span><h2>{selected.name}</h2></div><IconButton label="More inspector details"><MoreHorizontal size={18} /></IconButton></div><div className="risk-headline"><div><span className="eyebrow">Probability of severe drought</span><div className="risk-number">{Math.round(displayProb * 100)}<small>%</small></div></div><SeverityBadge category={selected.category} probability={selected.probSev} /></div><div className="spei-card"><div className="card-label"><span>SPEI index gauge</span><span className="source-pill">−3 to +1</span></div><div className="gauge-wrap clean-gauge"><svg viewBox="0 0 260 132" aria-label={`${selected.name} SPEI gauge at ${selected.spei.toFixed(2)}`}><path d={describeGaugeArc(130, 106, 86, 180, 0)} className="gauge-base" />{gaugeZones.map((zone) => <path key={zone.category} d={describeGaugeArc(130, 106, 86, zone.start, zone.end)} className="gauge-segment" style={{ stroke: severityMeta[zone.category].color }} />)}<line x1="130" y1="106" x2={130 + Math.cos((gaugeAngle * Math.PI) / 180) * 68} y2={106 - Math.sin((gaugeAngle * Math.PI) / 180) * 68} className="gauge-needle" /><circle cx="130" cy="106" r="5" className="gauge-center" /><text x="37" y="127">−3</text><text x="80" y="32">−2</text><text x="123" y="20">−1.5</text><text x="175" y="32">−0.5</text><text x="216" y="127">+1</text></svg><div className="gauge-reading"><strong>{displaySpei.toFixed(2)}</strong><span>SPEI₁ₘ · {severityMeta[selected.category].label}</span></div></div></div><div className="fan-card"><div className="card-label"><span>12-dekad outlook</span><button className="table-link">View as table</button></div><div className="chart-legend"><span><i className="legend-line" />Observed</span><span><i className="legend-line dashed" />Forecast</span><span><i className="legend-band" />90% ACI</span></div><svg className="fan-chart" viewBox="0 0 360 126" role="img" aria-label={`${selected.name}, ${severityMeta[selected.category].label} category, ${Math.round(selected.probSev * 100)} percent probability of severe drought.`}><line x1="0" y1="105" x2="360" y2="105" className="chart-axis" /><line x1="264" y1="8" x2="264" y2="110" className="now-line" /><text x="256" y="15" className="now-label">now</text><path d="M0 84 L24 75 L48 82 L72 67 L96 73 L120 60 L144 55 L168 49 L192 51 L216 40 L240 38 L264 34 L264 92 L240 88 L216 88 L192 91 L168 95 L144 98 L120 102 L96 104 L72 108 L48 109 L24 110 L0 110Z" className="chart-band" /><polyline points={points} className="observed-line" /><polyline points={forecastPoints} className="forecast-line" /></svg><div className="chart-axis-labels"><span>−12 dekads</span><span>Now</span><span>+{horizon === 'flash' ? '2' : horizon === 'month' ? '3' : '9'} dekads</span></div></div><p className="source-note">ERA5-Land, CHIRPS, MODIS MOD13Q1 — updated through dekad 29, 2018.</p></div>
 }
 
 function WhatIfPanel({ selected, rainfall, setRainfall, temperature, setTemperature, setActiveTab }: { selected: Taluka; rainfall: number; setRainfall: (value: number) => void; temperature: number; setTemperature: (value: number) => void; setActiveTab: (tab: ActiveTab) => void }) {
