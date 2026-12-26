@@ -1,0 +1,26 @@
+{
+  "split": {
+    "climatology": "1981-2013",
+    "train": "2002-2013",
+    "calibration": "2014-2016",
+    "test": "2017-2023"
+  },
+  "baselines": {
+    "persistence_rmse": 0.0,
+    "climatology_rmse": 0.0,
+    "persistence_shift_steps": 2,
+    "n_eval_rows": 76,
+    "available_test_dates": [
+      "2018-10-11",
+      "2020-08-11",
+      "2023-07-11"
+    ]
+  },
+  "mh_oct_2018_audit": {
+    "match_key": "csv_gr_vs_kairos_alert_fallback_synthetic_parquet",
+    "declared_count": 75,
+    "alert_count": 74,
+    "overlap_hits": 74,
+    "hit_rate": 0.9866666666666667
+  }
+}

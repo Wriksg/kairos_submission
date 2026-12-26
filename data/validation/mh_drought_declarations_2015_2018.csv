@@ -1,0 +1,77 @@
+taluka_id,taluka_name,district_name,declared_2015_gr,declared_oct_2018_gr,kairos_alert_oct_2018
+MH_BID_01,Ambajogai,Beed,1,1,1
+MH_BID_02,Ashti,Beed,1,1,1
+MH_BID_03,Beed,Beed,1,1,1
+MH_BID_04,Dharur,Beed,1,1,1
+MH_BID_05,Georai,Beed,1,1,1
+MH_BID_06,Kaij,Beed,1,1,1
+MH_BID_07,Majalgaon,Beed,1,1,1
+MH_BID_08,Parli,Beed,1,1,1
+MH_BID_09,Patoda,Beed,1,1,1
+MH_BID_10,Shirur Kasar,Beed,1,1,1
+MH_BID_11,Wadwani,Beed,1,1,1
+MH_CSN_01,Aurangabad,Chhatrapati Sambhajinagar,0,1,1
+MH_CSN_02,Gangapur,Chhatrapati Sambhajinagar,1,1,1
+MH_CSN_03,Kannad,Chhatrapati Sambhajinagar,1,1,1
+MH_CSN_04,Khuldabad,Chhatrapati Sambhajinagar,1,1,1
+MH_CSN_05,Paithan,Chhatrapati Sambhajinagar,1,1,1
+MH_CSN_06,Phulambri,Chhatrapati Sambhajinagar,1,1,1
+MH_CSN_07,Sillod,Chhatrapati Sambhajinagar,1,1,1
+MH_CSN_08,Soegaon,Chhatrapati Sambhajinagar,1,1,1
+MH_CSN_09,Vaijapur,Chhatrapati Sambhajinagar,1,1,1
+MH_DHA_01,Bhum,Dharashiv,1,1,1
+MH_DHA_02,Dharashiv,Dharashiv,1,1,1
+MH_DHA_03,Kalamb,Dharashiv,1,1,1
+MH_DHA_04,Lohara,Dharashiv,1,1,1
+MH_DHA_05,Paranda,Dharashiv,1,1,1
+MH_DHA_06,Tuljapur,Dharashiv,1,1,1
+MH_DHA_07,Umarga,Dharashiv,1,1,1
+MH_DHA_08,Washi,Dharashiv,1,1,1
+MH_HIN_01,Aundha Nagnath,Hingoli,1,1,1
+MH_HIN_02,Basmath,Hingoli,1,1,1
+MH_HIN_03,Hingoli,Hingoli,1,1,1
+MH_HIN_04,Kalamnuri,Hingoli,1,1,1
+MH_HIN_05,Sengaon,Hingoli,1,1,1
+MH_JAL_01,Ambad,Jalna,1,1,1
+MH_JAL_02,Badnapur,Jalna,1,1,1
+MH_JAL_03,Bhokardan,Jalna,1,1,1
+MH_JAL_04,Ghansawangi,Jalna,1,1,1
+MH_JAL_05,Jafrabad,Jalna,1,1,1
+MH_JAL_06,Jalna,Jalna,0,1,1
+MH_JAL_07,Mantha,Jalna,1,1,1
+MH_JAL_08,Partur,Jalna,1,1,1
+MH_LAT_01,Ahmadpur,Latur,1,1,1
+MH_LAT_02,Ausa,Latur,1,1,1
+MH_LAT_03,Chakur,Latur,1,1,1
+MH_LAT_04,Deoni,Latur,1,1,1
+MH_LAT_05,Jalkot,Latur,1,1,1
+MH_LAT_06,Latur,Latur,1,1,1
+MH_LAT_07,Nilanga,Latur,1,1,1
+MH_LAT_08,Renapur,Latur,1,1,1
+MH_LAT_09,Shirur Anantpal,Latur,1,1,1
+MH_LAT_10,Udgir,Latur,1,1,1
+MH_NAN_01,Ardhapur,Nanded,1,1,1
+MH_NAN_02,Bhokar,Nanded,1,1,1
+MH_NAN_03,Biloli,Nanded,1,1,1
+MH_NAN_04,Deglur,Nanded,1,1,1
+MH_NAN_05,Dharmabad,Nanded,1,1,1
+MH_NAN_06,Hadgaon,Nanded,1,1,1
+MH_NAN_07,Himayatnagar,Nanded,1,1,1
+MH_NAN_08,Kandhar,Nanded,1,1,1
+MH_NAN_09,Kinwat,Nanded,1,1,1
+MH_NAN_10,Loha,Nanded,1,1,1
+MH_NAN_11,Mahur,Nanded,1,1,1
+MH_NAN_12,Mudkhed,Nanded,1,1,1
+MH_NAN_13,Mukhed,Nanded,1,1,1
+MH_NAN_14,Naigaon,Nanded,1,1,1
+MH_NAN_15,Nanded,Nanded,0,0,0
+MH_NAN_16,Umri,Nanded,1,1,1
+MH_PAR_01,Gangakhed,Parbhani,1,1,1
+MH_PAR_02,Jintur,Parbhani,1,1,1
+MH_PAR_03,Manwath,Parbhani,1,1,1
+MH_PAR_04,Palam,Parbhani,1,1,1
+MH_PAR_05,Parbhani,Parbhani,0,1,0
+MH_PAR_06,Pathri,Parbhani,1,1,1
+MH_PAR_07,Purna,Parbhani,1,1,1
+MH_PAR_08,Sailu,Parbhani,1,1,1
+MH_PAR_09,Sonpeth,Parbhani,1,1,1
