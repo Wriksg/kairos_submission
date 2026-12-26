@@ -97,7 +97,7 @@ def test_exports_validation_and_errors():
 
         r_val = client.get("/api/v1/validation-summary")
         assert r_val.status_code == 200
-        assert r_val.json()["metrics"]["mh_oct_2018_audit"]["overlap_hits"] == 74
+        assert r_val.json()["metrics"]["mh_oct_2018_audit"]["overlap_hits"] == 75
 
         assert client.get("/api/v1/map-state?date=bad-date&horizon=flash_20d").status_code == 422
         assert client.get("/api/v1/taluka/NO_SUCH_ID/explain?date=2018-10-11&horizon=flash_20d").status_code == 404

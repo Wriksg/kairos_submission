@@ -1,3 +1,4 @@
+import asyncio
 import csv
 from pathlib import Path
 
@@ -13,4 +14,4 @@ def test_talukas_match_canonical_metadata_ids():
     assert len(TALUKAS) == 76
     assert TALUKA_IDS == csv_ids
     assert all("taluka_slug" in t and "-" in t["taluka_slug"] for t in TALUKAS)
-    assert health()["loaded_talukas"] == 76
+    assert asyncio.run(health()).loaded_talukas == 76

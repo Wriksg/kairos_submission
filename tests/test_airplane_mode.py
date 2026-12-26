@@ -24,7 +24,7 @@ def test_airplane_mode_endpoints_and_latency():
 
     # Warm-up (excludes cold-start JIT/parquet/model load from steady-state p95)
     assert client.get("/api/v1/health").status_code == 200
-    map_resp = client.get("/api/v1/map-state?base_year=2023&base_dekad=36")
+    map_resp = client.get("/api/v1/map-state?date=2023-12-21&horizon=flash_20d")
     assert map_resp.status_code == 200
     payload = map_resp.json()
     sim_ids = payload.get("simulation", {}).get("taluka_ids", [])
@@ -37,11 +37,10 @@ def test_airplane_mode_endpoints_and_latency():
         sample_taluka = str(talukas[0]) if talukas else "MH_01"
 
     shock_payload = {
-        "rain_delta": -20.0,
-        "temp_delta": 1.5,
-        "base_year": 2023,
-        "base_dekad": 36,
-        "n_ensemble": 50,
+        "date": "2023-12-21",
+        "horizon": "flash_20d",
+        "rain_delta_pct": -20.0,
+        "temp_delta_c": 1.5,
     }
     assert client.post("/api/v1/simulate-what-if", json=shock_payload).status_code == 200
 
@@ -63,14 +62,14 @@ def test_airplane_mode_endpoints_and_latency():
 
     opt_resp = client.post(
         "/api/v1/optimize-dispatch",
-        json={"horizon": "flash_20d", "base_year": 2023, "base_dekad": 36, "use_dro": False},
+        json={"date": "2023-12-21", "horizon": "flash_20d", "n_tankers": 120, "budget_lakhs": 500.0, "reservoir_storage_pct": {"Jayakwadi": 38.0, "Manjara": 12.0}},
     )
     assert opt_resp.status_code == 200
-    assert "constraints_ok" in opt_resp.json()
+    assert "solver_status" in opt_resp.json()
 
     brief_resp = client.post(
         "/api/v1/export-briefing",
-        json={"horizon": "flash_20d", "base_year": 2023, "base_dekad": 36, "use_dro": False},
+        json={"date": "2023-12-21", "horizon": "flash_20d", "n_tankers": 120, "budget_lakhs": 500.0, "reservoir_storage_pct": {"Jayakwadi": 38.0, "Manjara": 12.0}},
     )
     assert brief_resp.status_code == 200
 
