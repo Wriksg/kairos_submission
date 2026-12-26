@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8" />
+  <title>PROJECT KAIROS — Collector Brief ({{ date }})</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #111; }
+    .disclaimer { background: #fff3cd; border: 1px solid #ffe69c; padding: 10px 14px; font-weight: 600; margin-bottom: 18px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+    th { background: #f4f6f8; }
+    .signoff { margin-top: 36px; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <h1>PROJECT KAIROS v3.1 — District Collector Situation Brief</h1>
+  <div class="disclaimer">{{ disclaimer }}</div>
+  <p><strong>Date:</strong> {{ date }} | <strong>Horizon:</strong> {{ horizon }} | <strong>Language:</strong> {{ lang }}</p>
+  <h3>Top-5 Critical Talukas</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Rank</th><th>Taluka</th><th>P(Mod)</th><th>P(Sev)</th><th>Tier</th><th>Reservoir Hub</th><th>Tankers/Day</th><th>Fodder (₹L)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for r in top5 %}
+      <tr>
+        <td>{{ r.rank }}</td>
+        <td>{{ r.taluka_name }} ({{ r.taluka_id }})</td>
+        <td>{{ r.prob_mod }}</td>
+        <td>{{ r.prob_sev }}</td>
+        <td>{{ r.severity_tier }}</td>
+        <td>{{ r.reservoir_hub }}</td>
+        <td>{{ r.daily_tankers }}</td>
+        <td>{{ r.fodder_budget_lakhs }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="signoff">
+    <div>Prepared by: KAIROS Offline Screening Engine</div>
+    <div>Verified &amp; Signed: District Collector / DDMA</div>
+  </div>
+</body>
+</html>

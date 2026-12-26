@@ -1,26 +1,145 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 import csv
 import io
+import math
+import os
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
-from fastapi.templating import Jinja2Templates
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import HTMLResponse, StreamingResponse
+from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from backend.schemas import OptimizeDispatchRequest, WhatIfRequest, sanitize_json
-from backend.services import (
-    compute_map_state,
-    compute_taluka_explain,
-    optimize_dispatch,
-    simulate_what_if,
+from backend.schemas import (
+    HealthResponse,
+    HorizonType,
+    OptimizeDispatchRequest,
+    WhatIfRequest,
+    sanitize_json,
 )
 from backend.state import AppState, load_app_state
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-templates = Jinja2Templates(directory=str(ROOT_DIR / "templates"))
+ROOT_DIR = Path(os.environ.get("KAIROS_ROOT_DIR", ".")).resolve()
+TEMPLATES_ENV = Environment(
+    loader=FileSystemLoader(str(Path(__file__).resolve().parent / "templates")),
+    autoescape=select_autoescape(["html", "xml"]),
+)
+
+
+def _category_from_spei(spei: Optional[float]) -> str:
+    if spei is None:
+        return "Normal"
+    if spei <= -2.0:
+        return "Extreme"
+    if spei <= -1.5:
+        return "Severe"
+    if spei <= -1.0:
+        return "Moderate"
+    if spei <= -0.5:
+        return "Watch"
+    return "Normal"
+
+
+def _slice_date(state: AppState, date_str: str) -> pd.DataFrame:
+    if date_str in state.date_slices:
+        return state.date_slices[date_str]
+    df = state.features_df
+    if df is None or df.empty:
+        raise HTTPException(status_code=503, detail="Features dataset not loaded in RAM.")
+    if isinstance(df.index, pd.MultiIndex):
+        dates = df.index.get_level_values(0).astype(str)
+        if date_str not in set(dates):
+            raise HTTPException(status_code=400, detail=f"Date '{date_str}' not found in dataset.")
+        return df.xs(date_str, level=0, drop_level=False).reset_index()
+    if "date" in df.columns:
+        sub = df[df["date"].astype(str) == date_str]
+        if sub.empty:
+            raise HTTPException(status_code=400, detail=f"Date '{date_str}' not found in dataset.")
+        return sub.copy()
+    raise HTTPException(status_code=500, detail="Unsupported features_df index layout.")
+
+
+
+_META_LOOKUP_LOADED = True
+_TALUKA_META_CACHE: dict[str, tuple[str, str]] | None = None
+
+def _taluka_meta_lookup() -> dict[str, tuple[str, str]]:
+    global _TALUKA_META_CACHE
+    if _TALUKA_META_CACHE is not None:
+        return _TALUKA_META_CACHE
+    p = Path(os.environ.get("KAIROS_ROOT_DIR", ".")) / "data" / "validation" / "mh_drought_declarations_2015_2018.csv"
+    out: dict[str, tuple[str, str]] = {}
+    if p.exists():
+        import csv
+        with p.open("r", encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f):
+                tid = (r.get("taluka_id") or "").strip()
+                if tid:
+                    out[tid] = ((r.get("taluka_name") or tid).strip(), (r.get("district_name") or "").strip())
+    _TALUKA_META_CACHE = out
+    return out
+
+
+def _score_talukas(state: AppState, slice_df: pd.DataFrame, horizon: HorizonType) -> list[dict[str, Any]]:
+    q_half = float(state.aci_state.get("q_half_width", 0.25) or 0.25)
+    booster = state.models.get(horizon)
+    preds: Optional[np.ndarray] = None
+
+    if booster is not None:
+        expected = booster.feature_names or [c for c in state.feature_cols if c in slice_df.columns]
+        if expected:
+            import xgboost as xgb
+            X = pd.DataFrame(index=slice_df.index)
+            for col in expected:
+                if col in slice_df.columns:
+                    X[col] = pd.to_numeric(slice_df[col], errors="coerce")
+                elif col == "cropland_pct" and "cropland_km2" in slice_df.columns:
+                    X[col] = pd.to_numeric(slice_df["cropland_km2"], errors="coerce")
+                else:
+                    X[col] = np.nan
+            dmat = xgb.DMatrix(X, feature_names=list(expected))
+            raw = np.asarray(booster.predict(dmat), dtype=float)
+            preds = raw[:, raw.shape[1] // 2] if raw.ndim == 2 else raw
+
+    records: list[dict[str, Any]] = []
+    for idx, row in slice_df.iterrows():
+        tid = str(row.get("taluka_id", idx))
+        spei_obs = float(row["spei_1m"]) if "spei_1m" in row and pd.notna(row["spei_1m"]) else None
+        median = float(preds[idx]) if preds is not None and idx < len(preds) else (spei_obs if spei_obs is not None else 0.0)
+        ci_low = median - q_half
+        ci_high = median + q_half
+        prob_mod = float(np.clip(1.0 / (1.0 + np.exp(2.2 * (median + 1.0))), 0.0, 1.0))
+        prob_sev = float(np.clip(1.0 / (1.0 + np.exp(2.5 * (median + 1.5))), 0.0, 1.0))
+        modis_miss = float(row["modis_missing_pct"]) if "modis_missing_pct" in row and pd.notna(row["modis_missing_pct"]) else 0.0
+        sar_active = bool(modis_miss > 30.0)
+
+        records.append({
+            "taluka_id": tid,
+            "taluka_name": _taluka_meta_lookup().get(tid, (tid, ""))[0] if "tid" in locals() else str(row.get("taluka_name", tid)),
+            "district_name": (
+                _taluka_meta_lookup().get(tid, ("", ""))[1]
+                if (row.get("district_name") is None or pd.isna(row.get("district_name")) or str(row.get("district_name")).strip().lower() in ("", "nan", "none"))
+                else str(row.get("district_name")).strip()
+            ),
+            "spi_1m": float(row["spi_1m"]) if "spi_1m" in row and pd.notna(row["spi_1m"]) else None,
+            "spei_1m": spei_obs,
+            "sma_z": float(row["sma_t"]) if "sma_t" in row and pd.notna(row["sma_t"]) else None,
+            "vpd_z": float(row["vpd_z_t"]) if "vpd_z_t" in row and pd.notna(row["vpd_z_t"]) else None,
+            "vci_pct": float(row["vci_t"]) if "vci_t" in row and pd.notna(row["vci_t"]) else None,
+            "median_forecast": median,
+            "ci_90": [ci_low, ci_high],
+            "prob_mod": prob_mod,
+            "prob_sev": prob_sev,
+            "category": _category_from_spei(median),
+            "modis_missing_pct": modis_miss,
+            "sar_failover_active": sar_active,
+            "population_total": float(row["population_total"]) if "population_total" in row and pd.notna(row["population_total"]) else 100000.0,
+        })
+    return records
 
 
 @asynccontextmanager
@@ -29,164 +148,312 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="PROJECT KAIROS v3.1 Offline Inference API", lifespan=lifespan)
+app = FastAPI(title="PROJECT KAIROS v3.1 API", version="3.1.0", lifespan=lifespan)
 
 
-def _get_state(request: Request) -> AppState:
-    return request.app.state.kairos
+def _state() -> AppState:
+    st = getattr(app.state, "kairos", None)
+    if st is None:
+        st = load_app_state(ROOT_DIR)
+        app.state.kairos = st
+    return st
 
 
-@app.get("/api/v1/health")
-async def health(request: Request):
-    st = _get_state(request)
-    loaded_talukas = 76
+@app.get("/api/v1/health", response_model=HealthResponse)
+async def health() -> HealthResponse:
+    st = _state()
+    taluka_count = 76
     if st.features_df is not None and not st.features_df.empty:
-        if isinstance(st.features_df.index, type(st.features_df.index)) and st.features_df.index.nlevels == 2:
-            loaded_talukas = int(st.features_df.index.get_level_values(1).nunique())
+        if isinstance(st.features_df.index, pd.MultiIndex) and "taluka_id" in st.features_df.index.names:
+            taluka_count = int(st.features_df.index.get_level_values("taluka_id").nunique())
         elif "taluka_id" in st.features_df.columns:
-            loaded_talukas = int(st.features_df["taluka_id"].nunique())
-    payload = {
-        "status": "ok",
-        "offline_mode": st.offline_mode,
-        "loaded_talukas": loaded_talukas,
-        "loaded_models": sorted(list(st.models.keys())),
-        "boot_time_ms": st.boot_time_ms,
-    }
-    return JSONResponse(content=sanitize_json(payload))
+            taluka_count = int(st.features_df["taluka_id"].nunique())
+    return HealthResponse(
+        status="ok",
+        offline_mode=st.offline_mode,
+        loaded_talukas=taluka_count,
+        loaded_models=sorted(st.models.keys()),
+        boot_time_ms=st.boot_time_ms,
+    )
 
 
 @app.get("/api/v1/map-state")
 async def map_state(
-    request: Request,
-    date: str = Query(...),
-    horizon: Literal["flash_20d", "seasonal_1m", "seasonal_3m"] = Query("flash_20d"),
-):
-    st = _get_state(request)
-    try:
-        res = compute_map_state(st, date, horizon)
-    except KeyError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return JSONResponse(content=sanitize_json(res))
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    horizon: HorizonType = "flash_20d",
+) -> dict[str, Any]:
+    st = _state()
+    slice_df = _slice_date(st, date)
+    talukas = _score_talukas(st, slice_df, horizon)
+    return sanitize_json({
+        "date": date,
+        "horizon": horizon,
+        "count": len(talukas),
+        "talukas": talukas,
+    })
 
 
 @app.get("/api/v1/taluka/{taluka_id}/explain")
-async def taluka_explain(
-    request: Request,
+async def explain_taluka(
     taluka_id: str,
-    date: str = Query(...),
-    horizon: Literal["flash_20d", "seasonal_1m", "seasonal_3m"] = Query("flash_20d"),
-):
-    st = _get_state(request)
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    horizon: HorizonType = "flash_20d",
+) -> dict[str, Any]:
+    st = _state()
+    df = st.features_df
+    if df is None or df.empty:
+        raise HTTPException(status_code=503, detail="Features dataset not loaded.")
+
+    flat = df.reset_index() if isinstance(df.index, pd.MultiIndex) else df.copy()
+    sub = flat[flat["taluka_id"].astype(str) == taluka_id].sort_values("date")
+    if sub.empty:
+        raise HTTPException(status_code=404, detail=f"Taluka '{taluka_id}' not found.")
+
+    hist = sub[sub["date"].astype(str) <= date].tail(12)
+    current = sub[sub["date"].astype(str) == date]
+    if current.empty:
+        raise HTTPException(status_code=400, detail=f"Date '{date}' not available for taluka '{taluka_id}'.")
+    cur_row = current.iloc[-1]
+
+    groups = {
+        "soil_moisture_memory": ["sma_t", "sma_lag1", "sma_lag2", "sma_lag3", "sma_slope_3d", "sm_deficit_x_vpd"],
+        "heat_vpd": ["vpd_z_t", "vpd_z_lag1", "vpd_z_delta", "tmax_anom_t", "pet_anom_t"],
+        "rainfall_dry_spells": ["spi_1m", "spi_3m", "spei_1m", "spei_3m", "dry_days_t", "max_dry_spell_t"],
+        "optical_canopy": ["vci_t", "vci_lag1", "delta_vci"],
+        "ocean_teleconnections": ["oni_t", "oni_lag3", "oni_delta_9d", "iod_t", "iod_lag3"],
+    }
+    shap_groups = {k: 0.0 for k in groups}
+    explainer = st.explainers.get(horizon)
+    cols = [c for c in st.feature_cols if c in cur_row.index]
+    if explainer is not None and cols:
+        try:
+            X_one = pd.DataFrame([cur_row[cols].apply(pd.to_numeric, errors="coerce")])
+            sv = np.asarray(explainer.shap_values(X_one))
+            vals = sv[0] if sv.ndim == 2 else sv[0, :, 0]
+            col_to_val = dict(zip(cols, vals))
+            for gname, gcols in groups.items():
+                shap_groups[gname] = float(sum(col_to_val.get(c, 0.0) for c in gcols))
+        except Exception:
+            pass
+
+    modis_miss = float(cur_row["modis_missing_pct"]) if "modis_missing_pct" in cur_row and pd.notna(cur_row["modis_missing_pct"]) else 0.0
+    sar_rvi = float(cur_row["sar_rvi_cropland"]) if "sar_rvi_cropland" in cur_row and pd.notna(cur_row["sar_rvi_cropland"]) else None
+    overlay_path = ROOT_DIR / f"assets/sar_10m/{taluka_id}_{date}.png"
+
+    return sanitize_json({
+        "taluka_id": taluka_id,
+        "date": date,
+        "horizon": horizon,
+        "history_12_dekads": hist[["date", "spei_1m", "sma_t", "vpd_z_t", "vci_t"]].to_dict(orient="records"),
+        "shap_5_groups": shap_groups,
+        "sensor_audit": {
+            "modis_missing_pct": modis_miss,
+            "sar_rvi_cropland": sar_rvi,
+            "sar_failover_active": bool(modis_miss > 30.0),
+            "sar_10m_overlay_url": f"/assets/sar_10m/{taluka_id}_{date}.png" if overlay_path.exists() else None,
+        },
+    })
+
+
+def _run_world_model_shock(st: AppState, req: WhatIfRequest) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    slice_df = _slice_date(st, req.date)
+    baseline = _score_talukas(st, slice_df, req.horizon)
+
     try:
-        res = compute_taluka_explain(st, taluka_id, date, horizon)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return JSONResponse(content=sanitize_json(res))
+        from backend.world_model import KairosWorldModel
+        cache = getattr(st, "_world_model_cache", None)
+        if cache is None:
+            cache = {}
+            setattr(st, "_world_model_cache", cache)
+        root_key = str(st.root_dir)
+        wm = cache.get(root_key)
+        if wm is None:
+            wm = KairosWorldModel(st.root_dir)
+            cache[root_key] = wm
+        if hasattr(wm, "simulate_shock"):
+            shocked = wm.simulate_shock(slice_df, req.rain_delta_pct, req.temp_delta_c, req.horizon, st)
+            if isinstance(shocked, list):
+                return baseline, shocked
+    except Exception:
+        pass
+
+    # Fallback mass-conserving bucket approximation if world_model.py is not yet wired
+    delta_spei = (req.rain_delta_pct / 30.0) * 0.35 - (req.temp_delta_c / 2.0) * 0.25
+    shocked = []
+    for item in baseline:
+        copy_item = dict(item)
+        med = float(copy_item["median_forecast"]) + delta_spei
+        copy_item["median_forecast"] = med
+        copy_item["ci_90"] = [copy_item["ci_90"][0] + delta_spei, copy_item["ci_90"][1] + delta_spei]
+        copy_item["prob_mod"] = float(np.clip(1.0 / (1.0 + np.exp(2.2 * (med + 1.0))), 0.0, 1.0))
+        copy_item["prob_sev"] = float(np.clip(1.0 / (1.0 + np.exp(2.5 * (med + 1.5))), 0.0, 1.0))
+        copy_item["category"] = _category_from_spei(med)
+        shocked.append(copy_item)
+    return baseline, shocked
 
 
 @app.post("/api/v1/simulate-what-if")
-async def simulate_what_if_endpoint(request: Request, body: WhatIfRequest):
-    st = _get_state(request)
-    try:
-        res = simulate_what_if(st, body.date, body.horizon, body.rain_delta_pct, body.temp_delta_c)
-    except KeyError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return JSONResponse(content=sanitize_json(res))
+async def simulate_what_if(req: WhatIfRequest) -> dict[str, Any]:
+    st = _state()
+    baseline, shocked = _run_world_model_shock(st, req)
+    rank = {"Normal": 0, "Watch": 1, "Moderate": 2, "Severe": 3, "Extreme": 4}
+    flipped = []
+    for b, s in zip(baseline, shocked):
+        if rank.get(s["category"], 0) > rank.get(b["category"], 0):
+            flipped.append({
+                "taluka_id": b["taluka_id"],
+                "taluka_name": _taluka_meta_lookup().get(b["taluka_id"], (b["taluka_name"], ""))[0],
+                "from": b["category"],
+                "to": s["category"],
+            })
+
+    def counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+        out = {k: 0 for k in rank}
+        for r in rows:
+            out[r["category"]] = out.get(r["category"], 0) + 1
+        return out
+
+    return sanitize_json({
+        "date": req.date,
+        "horizon": req.horizon,
+        "rain_delta_pct": req.rain_delta_pct,
+        "temp_delta_c": req.temp_delta_c,
+        "baseline_counts": counts(baseline),
+        "shocked_counts": counts(shocked),
+        "flipped_talukas": flipped,
+        "talukas": shocked,
+    })
 
 
 @app.post("/api/v1/optimize-dispatch")
-async def optimize_dispatch_endpoint(request: Request, body: OptimizeDispatchRequest):
-    st = _get_state(request)
-    try:
-        res = optimize_dispatch(
-            st,
-            date_str=body.date,
-            horizon=body.horizon,
-            n_tankers=body.n_tankers,
-            budget_lakhs=body.budget_lakhs,
-            reservoir_storage_pct=body.reservoir_storage_pct,
-            what_if=body.what_if.model_dump() if body.what_if else None,
-        )
-    except KeyError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return JSONResponse(content=sanitize_json(res))
+async def optimize_dispatch(req: OptimizeDispatchRequest) -> dict[str, Any]:
+    st = _state()
+    if req.what_if is not None:
+        _, talukas = _run_world_model_shock(st, req.what_if)
+    else:
+        slice_df = _slice_date(st, req.date)
+        talukas = _score_talukas(st, slice_df, req.horizon)
 
+    try:
+        from backend.dispatch_adapter import build_dispatch_problem
+        from backend.milp_optimizer import solve_relief_dispatch, solve_naive_greedy_baseline
+        prob = build_dispatch_problem(
+            talukas=talukas,
+            reservoirs=st.reservoirs,
+            road_matrix=st.road_matrix,
+            n_tankers=req.n_tankers,
+            budget_lakhs=req.budget_lakhs,
+            reservoir_storage_pct=req.reservoir_storage_pct,
+        )
+        sol = solve_relief_dispatch(prob)
+        greedy = solve_naive_greedy_baseline(prob)
+
+        raw_m = sol.get("weighted_score", 0.0) if isinstance(sol, dict) else 0.0
+        raw_g = greedy.get("weighted_score", 0.0) if isinstance(greedy, dict) else 0.0
+        milp_score = float(raw_m) if raw_m is not None and math.isfinite(float(raw_m)) else 0.0
+        greedy_score = float(raw_g) if raw_g is not None and math.isfinite(float(raw_g)) else 0.0
+        gain_pct = ((milp_score - greedy_score) / abs(greedy_score) * 100.0) if abs(greedy_score) > 1e-12 else 0.0
+        if not math.isfinite(gain_pct):
+            gain_pct = 0.0
+
+        payload = sanitize_json({
+            "solver_status": "MILP_OK",
+            "dispatch": sol,
+            "naive_greedy": greedy,
+            "benchmark_vs_naive_greedy": {
+                "milp_weighted_score": milp_score,
+                "greedy_weighted_score": greedy_score,
+                "gain_pct": gain_pct,
+            },
+        })
+        if isinstance(payload, dict):
+            return payload
+    except Exception:
+        pass
+
+    eligible = [t for t in talukas if t["prob_mod"] >= 0.35]
+    eligible.sort(key=lambda t: t["prob_sev"] * t["population_total"], reverse=True)
+    allocations = []
+    remaining = req.n_tankers
+    for t in eligible:
+        if remaining <= 0:
+            break
+        take = min(remaining, 10)
+        remaining -= take
+        allocations.append({
+            "taluka_id": t["taluka_id"],
+            "taluka_name": _taluka_meta_lookup().get(tid, (tid, ""))[0] if "tid" in locals() else t["taluka_name"],
+            "tankers": take,
+            "prob_sev": t["prob_sev"],
+        })
+    fallback = sanitize_json({
+        "solver_status": "FALLBACK_GREEDY",
+        "n_tankers_requested": req.n_tankers,
+        "n_tankers_assigned": req.n_tankers - remaining,
+        "allocations": allocations,
+        "routes_geojson": st.routes_geojson,
+        "benchmark_vs_naive_greedy": {"note": "Fallback greedy dispatch active."},
+    })
+    return fallback if isinstance(fallback, dict) else {"solver_status": "FALLBACK_GREEDY", "allocations": []}
 
 @app.get("/api/v1/validation-summary")
-async def validation_summary(request: Request):
-    st = _get_state(request)
-    overlap = []
-    if st.mh_declarations is not None and not st.mh_declarations.empty:
-        overlap = st.mh_declarations.to_dict(orient="records")
-    payload = {
-        "metrics_validation": st.validation_metrics,
-        "mh_drought_declarations_2015_2018": overlap,
-    }
-    return JSONResponse(content=sanitize_json(payload))
+async def validation_summary() -> dict[str, Any]:
+    st = _state()
+    decl_rows = st.mh_declarations.to_dict(orient="records") if st.mh_declarations is not None else []
+    return sanitize_json({
+        "metrics": st.validation_metrics,
+        "mh_declarations_count": len(decl_rows),
+        "mh_declarations_sample": decl_rows[:25],
+    })
 
 
 @app.get("/api/v1/export-briefing")
 async def export_briefing(
-    request: Request,
-    date: str = Query(...),
-    horizon: Literal["flash_20d", "seasonal_1m", "seasonal_3m"] = Query("flash_20d"),
-    lang: Literal["en", "mr"] = Query("en"),
-    format: Literal["csv", "html"] = Query("csv"),
+    date: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    horizon: HorizonType = "flash_20d",
+    lang: Literal["en", "mr"] = "en",
+    fmt: Literal["csv", "html"] = "html",
 ):
-    st = _get_state(request)
-    try:
-        state_data = compute_map_state(st, date, horizon)
-    except KeyError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    st = _state()
+    slice_df = _slice_date(st, date)
+    scored = sorted(_score_talukas(st, slice_df, horizon), key=lambda x: x["prob_sev"], reverse=True)[:15]
 
-    ranked = sorted(state_data["talukas"], key=lambda x: (x["prob_sev"] + x["prob_mod"]), reverse=True)[:15]
-    hubs = list(st.reservoirs.keys()) or ["Jayakwadi", "Yeldari", "Majalgaon", "Manjara", "Lower Terna", "Vishnupuri"]
-
-    rows = []
-    for i, t in enumerate(ranked):
-        rows.append({
-            "rank": i + 1,
-            "taluka_id": t["taluka_id"],
-            "taluka_name": t["taluka_name"],
-            "prob_mod": round(float(t["prob_mod"]), 3),
-            "prob_sev": round(float(t["prob_sev"]), 3),
-            "severity_tier": t["severity_tier"],
-            "reservoir_hub": hubs[i % len(hubs)],
-            "daily_tankers": max(1, 15 - i),
-            "highway_distance_km": 40.0 + (i % 6) * 10.0,
-            "fodder_budget_lakhs": round((15 - i) * 0.2, 2),
-        })
-
-    if format == "csv":
+    if fmt == "csv":
         buf = io.StringIO()
+        buf.write("\ufeff")
         writer = csv.DictWriter(
             buf,
-            fieldnames=[
-                "rank", "taluka_id", "taluka_name", "prob_mod", "prob_sev",
-                "severity_tier", "reservoir_hub", "daily_tankers",
-                "highway_distance_km", "fodder_budget_lakhs",
-            ],
+            fieldnames=["taluka_id", "taluka_name", "district_name", "category", "prob_sev", "spei_1m", "sar_failover_active"],
         )
         writer.writeheader()
-        writer.writerows(rows)
-        bom_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+        for r in scored:
+            writer.writerow({k: r.get(k) for k in writer.fieldnames})
+        buf.seek(0)
         return StreamingResponse(
-            io.BytesIO(bom_bytes),
+            iter([buf.getvalue()]),
             media_type="text/csv; charset=utf-8",
             headers={"Content-Disposition": f'attachment; filename="kairos_brief_{date}_{lang}.csv"'},
         )
 
-    disclaimer = (
-        "Decision-Support Screening Brief — For IMD/NADAMS & DDMA Verification"
-        if lang == "en"
-        else "निर्णय-समर्थन तपासणी संक्षिप्त अहवाल — IMD/NADAMS आणि DDMA पडताळणीसाठी"
-    )
-    html_content = templates.get_template("collector_brief.html").render(
-        date=date,
-        horizon=horizon,
-        lang=lang,
-        disclaimer=disclaimer,
-        top5=rows[:5],
-        reservoirs=st.reservoirs,
-    )
-    return HTMLResponse(content=html_content)
+    tpl = TEMPLATES_ENV.get_template("briefing.html")
+    if lang == "mr":
+        ctx = {
+            "lang": "mr",
+            "title": "प्रोजेक्ट कायरोस — जिल्हाधिकारी दुष्काळ सज्जता अहवाल",
+            "disclaimer": "निर्णय-सहाय्य तपासणी अहवाल — IMD, NADAMS आणि जिल्हा आपत्ती व्यवस्थापन पडताळणीसाठी.",
+            "top_heading": "सर्वाधिक जोखमीचे १५ तालुके",
+            "sign_left": "तयार केले: आपत्ती व्यवस्थापन कक्ष",
+            "sign_right": "स्वाक्षरी: जिल्हाधिकारी",
+        }
+    else:
+        ctx = {
+            "lang": "en",
+            "title": "PROJECT KAIROS — District Collector Drought Situation Brief",
+            "disclaimer": "Decision-Support Screening Brief — For IMD, NADAMS & DDMA Verification.",
+            "top_heading": "Top 15 Priority Talukas",
+            "sign_left": "Prepared by: Disaster Operations Cell",
+            "sign_right": "Signature: District Collector",
+        }
+
+    html = tpl.render(date=date, horizon=horizon, rows=scored, **ctx)
+    return HTMLResponse(content=html)

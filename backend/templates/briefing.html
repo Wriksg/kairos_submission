@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8" />
+  <title>{{ title }}</title>
+  <style>
+    body { font-family: "Noto Sans Devanagari", Arial, sans-serif; margin: 28px; color: #111827; }
+    .banner { border-left: 4px solid #b45309; background: #fffbeb; padding: 10px 14px; margin-bottom: 18px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 13px; }
+    th, td { border: 1px solid #d1d5db; padding: 6px 8px; text-align: left; }
+    th { background: #f3f4f6; }
+    .sig { margin-top: 32px; display: flex; justify-content: space-between; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1>{{ title }}</h1>
+  <p><strong>Date:</strong> {{ date }} | <strong>Horizon:</strong> {{ horizon }} | <strong>Division:</strong> Marathwada (76 Talukas)</p>
+  <div class="banner">{{ disclaimer }}</div>
+  <h2>{{ top_heading }}</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Taluka</th>
+        <th>District</th>
+        <th>Category</th>
+        <th>P(Severe)</th>
+        <th>SPEI 1M</th>
+        <th>SAR Failover</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td>{{ row.taluka_name }}</td>
+        <td>{{ row.district_name }}</td>
+        <td>{{ row.category }}</td>
+        <td>{{ row.prob_sev }}</td>
+        <td>{{ row.spei_1m }}</td>
+        <td>{{ "YES" if row.sar_failover_active else "NO" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="sig">
+    <div>{{ sign_left }}</div>
+    <div>{{ sign_right }}</div>
+  </div>
+</body>
+</html>

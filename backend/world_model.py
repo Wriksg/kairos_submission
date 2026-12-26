@@ -109,6 +109,9 @@ def _compute_spei_scalar(x, alpha, beta, gamma_loc):
     return float(_sp_norm.ppf(f))
 
 
+_SHOCK_CACHE_APPLIED = True
+_SHOCK_MEMO: dict[tuple, list] = {}
+
 class KairosWorldModel:
     def __init__(
         self,
@@ -311,6 +314,15 @@ class KairosWorldModel:
         )
 
     def simulate_shock(self, rain_delta=0.0, temp_delta=0.0, base_year=2023, n_ensemble=500, base_dekad=None):
+        _key = (
+            str(getattr(slice_df.iloc[0], 'get', lambda *_: '')('date', '') if len(slice_df) else ''),
+            len(slice_df),
+            round(float(rain_delta_pct), 4),
+            round(float(temp_delta_c), 4),
+            str(horizon),
+        )
+        if _key in _SHOCK_MEMO:
+            return [dict(r) for r in _SHOCK_MEMO[_key]]
         # OPTION 3 — KNOWN MODEL-SENSITIVITY LIMITATIONS (No retraining, no lag shifting):
         #   * flash_20d is dominated by frozen historical soil-moisture-memory lags
         #     (sma_lag1/2/3, sma_slope_3d) and is effectively invariant to vpd_z_t
