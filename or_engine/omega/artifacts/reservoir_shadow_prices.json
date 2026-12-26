@@ -1,5 +1,5 @@
 {
-  "generated_at_utc": "2026-12-24T17:31:22.424301+00:00",
+  "generated_at_utc": "2026-12-26T04:01:03.467174+00:00",
   "mode": "omega_dro",
   "note": "Replace proxy entries with exact LP basis duals from 04_shadow_prices_audit.py once wired to historical WRD/OSRM data.",
   "reservoirs": [
