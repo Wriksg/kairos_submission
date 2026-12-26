@@ -6,21 +6,448 @@
     "test": "2017-2023"
   },
   "baselines": {
-    "persistence_rmse": 0.0,
-    "climatology_rmse": 0.0,
+    "persistence_rmse": 1.1148874152156572,
+    "climatology_rmse": 1.3059343139592943,
     "persistence_shift_steps": 2,
-    "n_eval_rows": 76,
-    "available_test_dates": [
-      "2018-10-11",
-      "2020-08-11",
-      "2023-07-11"
-    ]
+    "n_eval_rows": 19000,
+    "n_test_dates": 252
+  },
+  "horizons": {
+    "flash_20d": {
+      "n_rows": 19152,
+      "mae": 0.5625842052853345,
+      "rmse": 0.8399283582968694,
+      "persistence_mae": 0.657532444947143,
+      "persistence_rmse": 0.965809675501201,
+      "skill_score": 0.1303376021150402,
+      "classification": {
+        "labels": [
+          "Normal",
+          "Watch",
+          "Moderate",
+          "Severe",
+          "Extreme"
+        ],
+        "confusion_matrix_5x5": [
+          [
+            16319,
+            2,
+            0,
+            0,
+            0
+          ],
+          [
+            1669,
+            190,
+            0,
+            0,
+            0
+          ],
+          [
+            629,
+            3,
+            0,
+            0,
+            0
+          ],
+          [
+            281,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            59,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "severe_recall": 0.0,
+        "severe_precision": null,
+        "macro_f1": 0.22203413885525086
+      },
+      "brier_score_mod_drought": 0.046295629050315035,
+      "coverage_90": {
+        "raw_overall": 0.8151629072681704,
+        "static_split_cqr_overall": 0.9498224728487886,
+        "aci_overall": 0.8917084377610693,
+        "drought_2018_2019_static": 0.9373172514619883,
+        "drought_2018_2019_aci": 0.8678728070175439,
+        "wet_2020_2022_static": 0.9751461988304093,
+        "wet_2020_2022_aci": 0.9298245614035088
+      },
+      "sub_regional": {
+        "by_district": {
+          "Beed": {
+            "n_rows": 2772,
+            "mae": 0.6013649016667798,
+            "rmse": 0.8640780246364606,
+            "persistence_rmse": 0.9300577653302686,
+            "skill_score": 0.07094155132437208
+          },
+          "Chhatrapati Sambhajinagar": {
+            "n_rows": 2268,
+            "mae": 0.5649080200736202,
+            "rmse": 0.8021789075894599,
+            "persistence_rmse": 0.9003312363430984,
+            "skill_score": 0.10901802002594818
+          },
+          "Dharashiv": {
+            "n_rows": 2016,
+            "mae": 0.5475337858184535,
+            "rmse": 0.7941509717173296,
+            "persistence_rmse": 0.933350051042534,
+            "skill_score": 0.14913919934939912
+          },
+          "Hingoli": {
+            "n_rows": 1260,
+            "mae": 0.5551764770245275,
+            "rmse": 0.8713638965874856,
+            "persistence_rmse": 1.031211804100847,
+            "skill_score": 0.15500977284946693
+          },
+          "Jalna": {
+            "n_rows": 2016,
+            "mae": 0.5493789808044913,
+            "rmse": 0.8237743502929668,
+            "persistence_rmse": 0.9633301060144476,
+            "skill_score": 0.1448680518237513
+          },
+          "Latur": {
+            "n_rows": 2520,
+            "mae": 0.5515040261090063,
+            "rmse": 0.8346810544152967,
+            "persistence_rmse": 0.9930044352312274,
+            "skill_score": 0.1594387448824074
+          },
+          "Nanded": {
+            "n_rows": 4032,
+            "mae": 0.560114634837977,
+            "rmse": 0.8562625794747406,
+            "persistence_rmse": 0.9899813900049796,
+            "skill_score": 0.13507204466698752
+          },
+          "Parbhani": {
+            "n_rows": 2268,
+            "mae": 0.5587949517871523,
+            "rmse": 0.8591718198337407,
+            "persistence_rmse": 0.9904942064860432,
+            "skill_score": 0.1325826903301054
+          }
+        },
+        "by_season": {
+          "kharif_jun_oct": {
+            "n_rows": 7980,
+            "mae": 0.7860078553917252,
+            "rmse": 0.9536257886728089,
+            "persistence_rmse": 1.142620821809256,
+            "skill_score": 0.16540485656229098
+          },
+          "rabi_nov_feb": {
+            "n_rows": 6384,
+            "mae": 0.4280360980448402,
+            "rmse": 0.7335134333224451,
+            "persistence_rmse": 0.7526515207542231,
+            "skill_score": 0.025427554325008206
+          }
+        }
+      }
+    },
+    "seasonal_1m": {
+      "n_rows": 19152,
+      "mae": 0.5970795554565717,
+      "rmse": 0.757379183886603,
+      "persistence_mae": 0.6077283539170869,
+      "persistence_rmse": 0.8023549429098403,
+      "skill_score": 0.05605469178033251,
+      "classification": {
+        "labels": [
+          "Normal",
+          "Watch",
+          "Moderate",
+          "Severe",
+          "Extreme"
+        ],
+        "confusion_matrix_5x5": [
+          [
+            15256,
+            597,
+            120,
+            7,
+            3
+          ],
+          [
+            807,
+            425,
+            60,
+            5,
+            0
+          ],
+          [
+            328,
+            467,
+            255,
+            9,
+            0
+          ],
+          [
+            84,
+            186,
+            289,
+            29,
+            0
+          ],
+          [
+            27,
+            140,
+            52,
+            6,
+            0
+          ]
+        ],
+        "severe_recall": 0.04305043050430504,
+        "severe_precision": 0.5932203389830508,
+        "macro_f1": 0.316078357944167
+      },
+      "brier_score_mod_drought": 0.05236755707669601,
+      "coverage_90": {
+        "raw_overall": 0.7112573099415205,
+        "static_split_cqr_overall": 0.9406328320802005,
+        "aci_overall": 0.8859649122807017,
+        "drought_2018_2019_static": 0.9502923976608187,
+        "drought_2018_2019_aci": 0.8439327485380117,
+        "wet_2020_2022_static": 0.9546783625730995,
+        "wet_2020_2022_aci": 0.9314083820662769
+      },
+      "sub_regional": {
+        "by_district": {
+          "Beed": {
+            "n_rows": 2772,
+            "mae": 0.596801118080948,
+            "rmse": 0.7672361631053657,
+            "persistence_rmse": 0.8013007117585056,
+            "skill_score": 0.042511566698078984
+          },
+          "Chhatrapati Sambhajinagar": {
+            "n_rows": 2268,
+            "mae": 0.6020363793718302,
+            "rmse": 0.7748739914311535,
+            "persistence_rmse": 0.8393796047183891,
+            "skill_score": 0.07684915492898725
+          },
+          "Dharashiv": {
+            "n_rows": 2016,
+            "mae": 0.6454018615664998,
+            "rmse": 0.8045119197927048,
+            "persistence_rmse": 0.8502456316949816,
+            "skill_score": 0.05378882313232913
+          },
+          "Hingoli": {
+            "n_rows": 1260,
+            "mae": 0.6070541204446279,
+            "rmse": 0.7536820883294567,
+            "persistence_rmse": 0.792828070790546,
+            "skill_score": 0.049375121673045586
+          },
+          "Jalna": {
+            "n_rows": 2016,
+            "mae": 0.6016283700046581,
+            "rmse": 0.7651765631944087,
+            "persistence_rmse": 0.8435811198570561,
+            "skill_score": 0.09294252184773044
+          },
+          "Latur": {
+            "n_rows": 2520,
+            "mae": 0.5617899000192242,
+            "rmse": 0.7200386284128327,
+            "persistence_rmse": 0.7571528379691157,
+            "skill_score": 0.04901812117066495
+          },
+          "Nanded": {
+            "n_rows": 4032,
+            "mae": 0.5990364188371452,
+            "rmse": 0.7508647704161372,
+            "persistence_rmse": 0.7888221458293193,
+            "skill_score": 0.04811905397670602
+          },
+          "Parbhani": {
+            "n_rows": 2268,
+            "mae": 0.5756569272315089,
+            "rmse": 0.7309773064330951,
+            "persistence_rmse": 0.7612082790641693,
+            "skill_score": 0.039714455901925017
+          }
+        },
+        "by_season": {
+          "kharif_jun_oct": {
+            "n_rows": 7980,
+            "mae": 0.6348635981517606,
+            "rmse": 0.7916939838192888,
+            "persistence_rmse": 0.9376170999334804,
+            "skill_score": 0.15563188440627218
+          },
+          "rabi_nov_feb": {
+            "n_rows": 6384,
+            "mae": 0.48307653961320485,
+            "rmse": 0.5943653437222477,
+            "persistence_rmse": 0.6643178918866955,
+            "skill_score": 0.10529981055572535
+          }
+        }
+      }
+    },
+    "seasonal_3m": {
+      "n_rows": 19152,
+      "mae": 1.0842883404202561,
+      "rmse": 1.2812922444016777,
+      "persistence_mae": 1.0050988284208666,
+      "persistence_rmse": 1.284274318107038,
+      "skill_score": 0.0023219912314027535,
+      "classification": {
+        "labels": [
+          "Normal",
+          "Watch",
+          "Moderate",
+          "Severe",
+          "Extreme"
+        ],
+        "confusion_matrix_5x5": [
+          [
+            15983,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1297,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1059,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            588,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            225,
+            0,
+            0,
+            0,
+            0
+          ]
+        ],
+        "severe_recall": 0.0,
+        "severe_precision": null,
+        "macro_f1": 0.1819610075423367
+      },
+      "brier_score_mod_drought": 0.08852414885848867,
+      "coverage_90": {
+        "raw_overall": 0.7463972431077694,
+        "static_split_cqr_overall": 0.9166666666666666,
+        "aci_overall": 0.8809001670843776,
+        "drought_2018_2019_static": 0.9340277777777778,
+        "drought_2018_2019_aci": 0.8077485380116959,
+        "wet_2020_2022_static": 0.9066764132553606,
+        "wet_2020_2022_aci": 0.9323830409356725
+      },
+      "sub_regional": {
+        "by_district": {
+          "Beed": {
+            "n_rows": 2772,
+            "mae": 1.1297602580846842,
+            "rmse": 1.336072088435649,
+            "persistence_rmse": 1.2766986698002272,
+            "skill_score": -0.04650542844594052
+          },
+          "Chhatrapati Sambhajinagar": {
+            "n_rows": 2268,
+            "mae": 1.13002183185162,
+            "rmse": 1.3362951220802637,
+            "persistence_rmse": 1.354420927164883,
+            "skill_score": 0.013382697152029999
+          },
+          "Dharashiv": {
+            "n_rows": 2016,
+            "mae": 1.1260084266895463,
+            "rmse": 1.3133677125549328,
+            "persistence_rmse": 1.359267841739661,
+            "skill_score": 0.033768274195307146
+          },
+          "Hingoli": {
+            "n_rows": 1260,
+            "mae": 1.1008091007132663,
+            "rmse": 1.2753136600656338,
+            "persistence_rmse": 1.2863658685682646,
+            "skill_score": 0.008591807955019792
+          },
+          "Jalna": {
+            "n_rows": 2016,
+            "mae": 1.1333982686310227,
+            "rmse": 1.3368112433339518,
+            "persistence_rmse": 1.3783560989073615,
+            "skill_score": 0.03014087259913656
+          },
+          "Latur": {
+            "n_rows": 2520,
+            "mae": 0.96642989486778,
+            "rmse": 1.1633411277326062,
+            "persistence_rmse": 1.2054050171827364,
+            "skill_score": 0.03489606302489234
+          },
+          "Nanded": {
+            "n_rows": 4032,
+            "mae": 1.0488449430137932,
+            "rmse": 1.2421777271298236,
+            "persistence_rmse": 1.245119662663753,
+            "skill_score": 0.0023627733318705157
+          },
+          "Parbhani": {
+            "n_rows": 2268,
+            "mae": 1.087026382590442,
+            "rmse": 1.274230848102934,
+            "persistence_rmse": 1.2166930720709235,
+            "skill_score": -0.047290296421328426
+          }
+        },
+        "by_season": {
+          "kharif_jun_oct": {
+            "n_rows": 7980,
+            "mae": 0.987583198941409,
+            "rmse": 1.1695676784729574,
+            "persistence_rmse": 1.458605675203632,
+            "skill_score": 0.19816047725875108
+          },
+          "rabi_nov_feb": {
+            "n_rows": 6384,
+            "mae": 1.0582207080673396,
+            "rmse": 1.2355534587951644,
+            "persistence_rmse": 1.1156497305038997,
+            "skill_score": -0.10747434881475604
+          }
+        }
+      }
+    }
   },
   "mh_oct_2018_audit": {
-    "match_key": "csv_gr_vs_kairos_alert_fallback_synthetic_parquet",
+    "match_key": "taluka_id",
     "declared_count": 75,
-    "alert_count": 74,
-    "overlap_hits": 74,
-    "hit_rate": 0.9866666666666667
+    "alert_count": 76,
+    "overlap_hits": 75,
+    "hit_rate": 1.0
   }
 }
