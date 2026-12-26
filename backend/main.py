@@ -256,50 +256,49 @@ async def explain_taluka(
 
 
 def _run_world_model_shock(st: AppState, req: WhatIfRequest) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    root_key = str(st.root_dir)
+    s_key = (
+        root_key,
+        str(req.date),
+        str(req.horizon),
+        round(float(req.rain_delta_pct), 4),
+        round(float(req.temp_delta_c), 4),
+    )
+    pair_cache = getattr(st, "_shock_pair_cache", None)
+    if pair_cache is None:
+        pair_cache = {}
+        setattr(st, "_shock_pair_cache", pair_cache)
+    cached_pair = pair_cache.get(s_key)
+    if cached_pair is not None:
+        setattr(st, "_wm_cache_hits", getattr(st, "_wm_cache_hits", 0) + 1)
+        return cached_pair
+
     slice_df = _slice_date(st, req.date)
     baseline = _score_talukas(st, slice_df, req.horizon)
 
     try:
         from backend.world_model import KairosWorldModel
-        cache = getattr(st, "_world_model_cache", None)
-        if cache is None:
-            cache = {}
-            setattr(st, "_world_model_cache", cache)
-        root_key = str(st.root_dir)
-        wm = cache.get(root_key)
+        wm_cache = getattr(st, "_world_model_cache", None)
+        if wm_cache is None:
+            wm_cache = {}
+            setattr(st, "_world_model_cache", wm_cache)
+        wm = wm_cache.get(root_key)
         if wm is None:
             wm = KairosWorldModel(st.root_dir)
-            cache[root_key] = wm
+            wm_cache[root_key] = wm
+
         if hasattr(wm, "simulate_shock"):
-            wm_cache_hits = getattr(st, "_wm_cache_hits", 0) + 1
-            setattr(st, "_wm_cache_hits", wm_cache_hits)
-            shock_cache = getattr(st, "_shock_cache", None)
-            if shock_cache is None:
-                shock_cache = {}
-                setattr(st, "_shock_cache", shock_cache)
-            s_key = (
-                root_key,
-                str(req.date),
-                str(req.horizon),
-                round(float(req.rain_delta_pct), 4),
-                round(float(req.temp_delta_c), 4),
+            base_year = int(str(req.date)[:4]) if str(req.date)[:4].isdigit() else 2023
+            shocked = wm.simulate_shock(
+                rain_delta=req.rain_delta_pct,
+                temp_delta=req.temp_delta_c,
+                base_year=base_year,
             )
-            shocked = shock_cache.get(s_key)
-            if shocked is None:
-                try:
-                    shocked = wm.simulate_shock(slice_df, req.rain_delta_pct, req.temp_delta_c, req.horizon, st)
-                except TypeError:
-                    base_year = int(str(req.date)[:4]) if str(req.date)[:4].isdigit() else 2023
-                    shocked = wm.simulate_shock(
-                        rain_delta=req.rain_delta_pct,
-                        temp_delta=req.temp_delta_c,
-                        base_year=base_year,
-                    )
-                shock_cache[s_key] = shocked
             if isinstance(shocked, list):
-                return baseline, shocked
+                pair = (baseline, shocked)
+                pair_cache[s_key] = pair
+                return pair
             if isinstance(shocked, dict):
-                # Adapt dict output into baseline-aligned shocked records if q50 values exist
                 flash = shocked.get("flash_20d") or {}
                 q50 = flash.get("q50") if isinstance(flash, dict) else None
                 tids = shocked.get("taluka_ids") or []
@@ -313,11 +312,12 @@ def _run_world_model_shock(st: AppState, req: WhatIfRequest) -> tuple[list[dict[
                         row["median_forecast"] = val
                         row["category"] = _category_from_spei(val)
                         adapted.append(row)
-                    return baseline, adapted
+                    pair = (baseline, adapted)
+                    pair_cache[s_key] = pair
+                    return pair
     except Exception:
         pass
 
-    # Fallback mass-conserving bucket approximation if world_model.py is not yet wired
     delta_spei = (req.rain_delta_pct / 30.0) * 0.35 - (req.temp_delta_c / 2.0) * 0.25
     shocked = []
     for item in baseline:
@@ -329,7 +329,9 @@ def _run_world_model_shock(st: AppState, req: WhatIfRequest) -> tuple[list[dict[
         copy_item["prob_sev"] = float(np.clip(1.0 / (1.0 + np.exp(2.5 * (med + 1.5))), 0.0, 1.0))
         copy_item["category"] = _category_from_spei(med)
         shocked.append(copy_item)
-    return baseline, shocked
+    pair = (baseline, shocked)
+    pair_cache[s_key] = pair
+    return pair
 
 
 @app.post("/api/v1/simulate-what-if")
@@ -422,7 +424,7 @@ async def optimize_dispatch(req: OptimizeDispatchRequest) -> dict[str, Any]:
         remaining -= take
         allocations.append({
             "taluka_id": t["taluka_id"],
-            "taluka_name": _taluka_meta_lookup().get(tid, (tid, ""))[0] if "tid" in locals() else t["taluka_name"],
+            "taluka_name": _taluka_meta_lookup().get(t["taluka_id"], (t["taluka_name"], ""))[0],
             "tankers": take,
             "prob_sev": t["prob_sev"],
         })
