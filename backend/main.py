@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import math
 import os
 from contextlib import asynccontextmanager
+from datetime import date as _dt_date
 from pathlib import Path
 from typing import Any, Literal, Optional
 
@@ -24,6 +26,7 @@ from backend.schemas import (
 from backend.routers.v3_1 import router as v3_1_router
 from backend.state import AppState, load_app_state
 
+logger = logging.getLogger("kairos.api")
 ROOT_DIR = Path(os.environ.get("KAIROS_ROOT_DIR", ".")).resolve()
 TEMPLATES_ENV = Environment(
     loader=FileSystemLoader(str(Path(__file__).resolve().parent / "templates")),
@@ -293,54 +296,89 @@ def _run_world_model_shock(st: AppState, req: WhatIfRequest) -> tuple[list[dict[
             setattr(st, "_world_model_cache", wm_cache)
         wm = wm_cache.get(root_key)
         if wm is None:
-            wm = KairosWorldModel(st.root_dir)
+            root_path = Path(st.root_dir)
+            wm = KairosWorldModel(
+                raw_path=root_path / "data" / "processed" / "kairos_raw_dekadal.parquet",
+                feature_path=root_path / "data" / "processed" / "kairos_features_2002_2024.parquet",
+                climatology_path=root_path / "ml" / "artifacts" / "climatology_params_1981_2013.json",
+                artifacts_dir=root_path / "ml" / "artifacts" / "stage1_v31_real",
+            )
             wm_cache[root_key] = wm
 
-        if hasattr(wm, "simulate_shock"):
-            base_year = int(str(req.date)[:4]) if str(req.date)[:4].isdigit() else 2023
-            shocked = wm.simulate_shock(
-                rain_delta=req.rain_delta_pct,
-                temp_delta=req.temp_delta_c,
-                base_year=base_year,
-            )
-            if isinstance(shocked, list):
-                pair = (baseline, shocked)
-                pair_cache[s_key] = pair
-                return pair
-            if isinstance(shocked, dict):
-                flash = shocked.get("flash_20d") or {}
-                q50 = flash.get("q50") if isinstance(flash, dict) else None
-                tids = shocked.get("taluka_ids") or []
-                if q50 is not None and len(q50) == len(baseline):
-                    q_map = {str(t): float(v) for t, v in zip(tids, q50)} if tids else {}
-                    adapted = []
-                    for idx, item in enumerate(baseline):
-                        row = dict(item)
-                        tid = str(row.get("taluka_id", ""))
-                        val = q_map.get(tid, float(q50[idx]))
-                        row["median_forecast"] = val
-                        row["category"] = _category_from_spei(val)
-                        adapted.append(row)
-                    pair = (baseline, adapted)
-                    pair_cache[s_key] = pair
-                    return pair
-    except Exception:
-        pass
+        parsed_dt = _dt_date.fromisoformat(str(req.date)[:10])
+        base_year = parsed_dt.year
+        dekad_in_month = 1 if parsed_dt.day <= 10 else (2 if parsed_dt.day <= 20 else 3)
+        base_dekad = (parsed_dt.month - 1) * 3 + dekad_in_month
 
-    delta_spei = (req.rain_delta_pct / 30.0) * 0.35 - (req.temp_delta_c / 2.0) * 0.25
-    shocked = []
-    for item in baseline:
-        copy_item = dict(item)
-        med = float(copy_item["median_forecast"]) + delta_spei
-        copy_item["median_forecast"] = med
-        copy_item["ci_90"] = [copy_item["ci_90"][0] + delta_spei, copy_item["ci_90"][1] + delta_spei]
-        copy_item["prob_mod"] = float(np.clip(1.0 / (1.0 + np.exp(2.2 * (med + 1.0))), 0.0, 1.0))
-        copy_item["prob_sev"] = float(np.clip(1.0 / (1.0 + np.exp(2.5 * (med + 1.5))), 0.0, 1.0))
-        copy_item["category"] = _category_from_spei(med)
-        shocked.append(copy_item)
-    pair = (baseline, shocked)
-    pair_cache[s_key] = pair
-    return pair
+        shocked = wm.simulate_shock(
+            rain_delta=req.rain_delta_pct,
+            temp_delta=req.temp_delta_c,
+            base_year=base_year,
+            base_dekad=base_dekad,
+        )
+        if not isinstance(shocked, dict):
+            raise RuntimeError(f"Expected dict from simulate_shock, got {type(shocked).__name__}")
+
+        horizon_out = shocked.get(str(req.horizon))
+        if not isinstance(horizon_out, dict):
+            raise RuntimeError(f"Missing horizon {req.horizon!r} in world model output")
+
+        q50 = horizon_out.get("q50")
+        aci_lo = horizon_out.get("aci_lo")
+        aci_hi = horizon_out.get("aci_hi")
+        prob_mod = horizon_out.get("prob_mod")
+        prob_sev = horizon_out.get("prob_sev")
+        raw_tids = shocked.get("taluka_ids")
+        tids = [str(t) for t in raw_tids] if raw_tids is not None else []
+        if q50 is None or len(q50) != len(baseline):
+            raise RuntimeError(
+                f"World model length mismatch for horizon={req.horizon!r}: "
+                f"got {len(q50) if q50 is not None else None}, expected {len(baseline)}"
+            )
+
+        def _by_tid(arr):
+            if arr is None or len(arr) != len(tids):
+                return {}
+            return {t: float(v) for t, v in zip(tids, arr)}
+
+        q50_map = _by_tid(q50)
+        lo_map = _by_tid(aci_lo)
+        hi_map = _by_tid(aci_hi)
+        pmod_map = _by_tid(prob_mod)
+        psev_map = _by_tid(prob_sev)
+
+        adapted = []
+        for idx, item in enumerate(baseline):
+            row = dict(item)
+            tid = str(row.get("taluka_id", ""))
+            val = q50_map.get(tid, float(q50[idx]))
+            row["median_forecast"] = val
+            if aci_lo is not None and aci_hi is not None:
+                row["ci_90"] = [lo_map.get(tid, float(aci_lo[idx])), hi_map.get(tid, float(aci_hi[idx]))]
+            if prob_mod is not None:
+                row["prob_mod"] = pmod_map.get(tid, float(prob_mod[idx]))
+            if prob_sev is not None:
+                row["prob_sev"] = psev_map.get(tid, float(prob_sev[idx]))
+            row["category"] = _category_from_spei(val)
+            adapted.append(row)
+
+        pair = (baseline, adapted)
+        pair_cache[s_key] = pair
+        return pair
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(
+            "World model shock simulation failed (date=%s, horizon=%s, rain=%.2f, temp=%.2f)",
+            req.date,
+            req.horizon,
+            req.rain_delta_pct,
+            req.temp_delta_c,
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=f"World model simulation failed: {exc}",
+        ) from exc
 
 
 @app.post("/api/v1/simulate-what-if")
