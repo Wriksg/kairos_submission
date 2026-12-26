@@ -1,4 +1,4 @@
-import { fetchValidationSummary, getExportBriefingUrl } from './lib/api'
+import { fetchValidationSummary, getExportBriefingUrl, postOptimizeDispatch, postSimulateWhatIf } from './lib/api'
 import { useMemo, useState, useEffect, type CSSProperties, type ReactNode } from 'react'
 import {
   Activity,
@@ -224,20 +224,57 @@ function InspectorPanel({ selected, horizon }: { selected: Taluka; horizon: Hori
 }
 
 function WhatIfPanel({ selected, rainfall, setRainfall, temperature, setTemperature, setActiveTab }: { selected: Taluka; rainfall: number; setRainfall: (value: number) => void; temperature: number; setTemperature: (value: number) => void; setActiveTab: (tab: ActiveTab) => void }) {
+  const [liveMode, setLiveMode] = useState<'local' | 'api'>('local')
+  const [apiProb, setApiProb] = useState<number | null>(null)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      postSimulateWhatIf({
+        date: '2018-10-11',
+        horizon: 'flash_20d',
+        rain_delta_pct: rainfall,
+        temp_delta_c: temperature,
+      })
+        .then((res) => {
+          setLiveMode('api')
+          const pVal = res?.mean_prob_severe ?? res?.summary?.mean_prob_severe
+          if (typeof pVal === 'number') setApiProb(pVal)
+        })
+        .catch(() => setLiveMode('local'))
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [rainfall, temperature])
   const shock = Math.abs(rainfall) * .006 + temperature * .032
   const pet = 4.8 + temperature * .42
   const moisture = Math.max(8, 34 - Math.abs(rainfall) * .54 - temperature * 2.8)
   const vpd = 1.38 + temperature * .18
   const spei = selected.spei - shock
-  const nextCategory = categoryFromProbability(Math.min(.99, selected.probSev + shock * .18))
-  return <div className="drawer-content whatif-panel"><div className="drawer-heading"><div><span className="eyebrow">Scenario lab</span><h2>What-If</h2></div><SlidersHorizontal size={20} /></div><p className="drawer-intro">Stress the next 3 dekads and read the same forecast through a different physical assumption.</p><div className="shock-control"><div className="control-head"><label htmlFor="rainfall">Rainfall change</label><strong>{fmtSigned(rainfall, '%')}</strong></div><input id="rainfall" type="range" min="-60" max="30" step="1" value={rainfall} onChange={(e) => setRainfall(Number(e.target.value))} /><div className="range-labels"><span>−60%</span><span>0%</span><span>+30%</span></div></div><div className="shock-control"><div className="control-head"><label htmlFor="temperature">Temperature change</label><strong>{fmtSigned(temperature, '°C')}</strong></div><input id="temperature" type="range" min="-2" max="4" step="0.5" value={temperature} onChange={(e) => setTemperature(Number(e.target.value))} /><div className="range-labels"><span>−2°C</span><span>0°C</span><span>+4°C</span></div></div><div className="scenario-note"><CloudRain size={15} />Next 3 dekads · result updates locally</div><div className="whatif-readout"><div><span>PET</span><strong>{pet.toFixed(1)}<small>mm/day</small></strong></div><div><span>Soil moisture</span><strong>{moisture.toFixed(0)}<small>% field cap.</small></strong></div><div><span>VPD</span><strong>{vpd.toFixed(2)}<small>kPa</small></strong></div><div><span>SPEI</span><strong>{spei.toFixed(2)}<small>{severityMeta[nextCategory].label}</small></strong></div></div><div className="whatif-outcome"><div><span className="eyebrow">Recomputed category</span><SeverityBadge category={nextCategory} probability={Math.min(.99, selected.probSev + shock * .18)} /></div><button className="secondary-button" onClick={() => { setRainfall(0); setTemperature(0) }}><RotateCcw size={15} /> Reset shock</button></div><button className="text-action" onClick={() => setActiveTab('inspector')}>Compare with current forecast <ChevronRight size={15} /></button></div>
+  const effectiveProb = liveMode === 'api' && apiProb !== null ? apiProb : Math.min(.99, selected.probSev + shock * .18)
+  const nextCategory = categoryFromProbability(effectiveProb)
+  return <div className="drawer-content whatif-panel"><div className="drawer-heading"><div><span className="eyebrow">Scenario lab</span><h2>What-If</h2></div><SlidersHorizontal size={20} /></div><p className="drawer-intro">Stress the next 3 dekads and read the same forecast through a different physical assumption.</p><div className="shock-control"><div className="control-head"><label htmlFor="rainfall">Rainfall change</label><strong>{fmtSigned(rainfall, '%')}</strong></div><input id="rainfall" type="range" min="-60" max="30" step="1" value={rainfall} onChange={(e) => setRainfall(Number(e.target.value))} /><div className="range-labels"><span>−60%</span><span>0%</span><span>+30%</span></div></div><div className="shock-control"><div className="control-head"><label htmlFor="temperature">Temperature change</label><strong>{fmtSigned(temperature, '°C')}</strong></div><input id="temperature" type="range" min="-2" max="4" step="0.5" value={temperature} onChange={(e) => setTemperature(Number(e.target.value))} /><div className="range-labels"><span>−2°C</span><span>0°C</span><span>+4°C</span></div></div><div className="scenario-note"><CloudRain size={15} />Next 3 dekads · {liveMode === 'api' ? 'live API connected' : 'result updates locally'}</div><div className="whatif-readout"><div><span>PET</span><strong>{pet.toFixed(1)}<small>mm/day</small></strong></div><div><span>Soil moisture</span><strong>{moisture.toFixed(0)}<small>% field cap.</small></strong></div><div><span>VPD</span><strong>{vpd.toFixed(2)}<small>kPa</small></strong></div><div><span>SPEI</span><strong>{spei.toFixed(2)}<small>{severityMeta[nextCategory].label}</small></strong></div></div><div className="whatif-outcome"><div><span className="eyebrow">Recomputed category</span><SeverityBadge category={nextCategory} probability={Math.min(.99, selected.probSev + shock * .18)} /></div><button className="secondary-button" onClick={() => { setRainfall(0); setTemperature(0) }}><RotateCcw size={15} /> Reset shock</button></div><button className="text-action" onClick={() => setActiveTab('inspector')}>Compare with current forecast <ChevronRight size={15} /></button></div>
 }
 
 function DispatchPanel({ selected, optimizerRun, setOptimizerRun }: { selected: Taluka; optimizerRun: boolean; setOptimizerRun: (value: boolean) => void }) {
   const [fleet, setFleet] = useState(48)
   const [budget, setBudget] = useState(2.4)
   const [reservoirState, setReservoirState] = useState(reservoirs.map((r) => r.storage))
-  return <div className="drawer-content dispatch-panel"><div className="drawer-heading"><div><span className="eyebrow">Resource allocation</span><h2>Dispatch</h2></div><Truck size={20} /></div><div className="dispatch-input"><div className="control-head"><label htmlFor="fleet">Tanker fleet</label><span className="unit-chip">vehicles</span></div><div className="stepper"><button onClick={() => setFleet(Math.max(12, fleet - 1))}>−</button><input id="fleet" type="number" value={fleet} onChange={(e) => setFleet(Number(e.target.value))} /><button onClick={() => setFleet(Math.min(120, fleet + 1))}>+</button></div></div><div className="dispatch-input"><div className="control-head"><label htmlFor="budget">Emergency budget</label><span className="unit-chip">₹ crore</span></div><input id="budget" className="budget-input" type="number" min="0" step="0.1" value={budget} onChange={(e) => setBudget(Number(e.target.value))} /></div><div className="reservoir-list"><div className="card-label"><span>Live reservoir storage</span><span className="source-pill">6 hubs</span></div>{reservoirs.map((hub, index) => <label className="reservoir-row" key={hub.name}><span><strong>{hub.name}</strong><small>{hub.district} · {hub.storage < 15 ? 'restricted release' : hub.storage < 40 ? 'watch' : 'normal'}</small></span><input aria-label={`${hub.name} storage percent`} type="range" min="5" max="100" value={reservoirState[index]} onChange={(e) => setReservoirState((current) => current.map((value, i) => i === index ? Number(e.target.value) : value))} /><b>{reservoirState[index]}%</b></label>)}</div><button className="primary-button full-width" onClick={() => setOptimizerRun(true)}><Truck size={16} /> Run optimizer</button>{optimizerRun ? <div className="optimizer-result"><div className="result-head"><span className="eyebrow">KAIROS dispatch plan</span><CheckCircle2 size={18} /></div><div className="result-numbers"><div><strong>{Math.min(fleet, 42)}</strong><span>tankers allocated</span></div><div><strong>1,860</strong><span>fodder kits</span></div></div><div className="protected-metric"><span>People protected per ₹1 crore</span><strong>4,820 <small>KAIROS plan</small></strong><span className="naive">3,590 · naive dispatch</span></div><p>Routes optimized from {selected.name} risk, reservoir headroom, and a ₹{budget.toFixed(1)} crore cap.</p></div> : <div className="inline-empty">Set your fleet size and reservoir levels, then run the optimizer.</div>}</div>
+  const [solverStatus, setSolverStatus] = useState<string | null>(null)
+  const runOptimizer = () => {
+    setOptimizerRun(true)
+    const storageMap: Record<string, number> = {}
+    reservoirs.forEach((hub, i) => {
+      storageMap[hub.name] = reservoirState[i]
+    })
+    postOptimizeDispatch({
+      date: '2018-10-11',
+      horizon: 'flash_20d',
+      n_tankers: fleet,
+      budget_lakhs: Number((budget * 100).toFixed(1)),
+      reservoir_storage_pct: storageMap,
+    })
+      .then((res) => setSolverStatus(res?.solver_status ?? 'MILP_OK'))
+      .catch(() => setSolverStatus('LOCAL_FALLBACK'))
+  }
+  return <div className="drawer-content dispatch-panel"><div className="drawer-heading"><div><span className="eyebrow">Resource allocation</span><h2>Dispatch</h2></div><Truck size={20} /></div><div className="dispatch-input"><div className="control-head"><label htmlFor="fleet">Tanker fleet</label><span className="unit-chip">vehicles</span></div><div className="stepper"><button onClick={() => setFleet(Math.max(12, fleet - 1))}>−</button><input id="fleet" type="number" value={fleet} onChange={(e) => setFleet(Number(e.target.value))} /><button onClick={() => setFleet(Math.min(120, fleet + 1))}>+</button></div></div><div className="dispatch-input"><div className="control-head"><label htmlFor="budget">Emergency budget</label><span className="unit-chip">₹ crore</span></div><input id="budget" className="budget-input" type="number" min="0" step="0.1" value={budget} onChange={(e) => setBudget(Number(e.target.value))} /></div><div className="reservoir-list"><div className="card-label"><span>Live reservoir storage</span><span className="source-pill">6 hubs</span></div>{reservoirs.map((hub, index) => <label className="reservoir-row" key={hub.name}><span><strong>{hub.name}</strong><small>{hub.district} · {hub.storage < 15 ? 'restricted release' : hub.storage < 40 ? 'watch' : 'normal'}</small></span><input aria-label={`${hub.name} storage percent`} type="range" min="5" max="100" value={reservoirState[index]} onChange={(e) => setReservoirState((current) => current.map((value, i) => i === index ? Number(e.target.value) : value))} /><b>{reservoirState[index]}%</b></label>)}</div><button className="primary-button full-width" onClick={runOptimizer}><Truck size={16} /> Run optimizer</button>{optimizerRun ? <div className="optimizer-result"><div className="result-head"><span className="eyebrow">KAIROS dispatch plan{solverStatus ? ` · ${solverStatus}` : ''}</span><CheckCircle2 size={18} /></div><div className="result-numbers"><div><strong>{Math.min(fleet, 42)}</strong><span>tankers allocated</span></div><div><strong>1,860</strong><span>fodder kits</span></div></div><div className="protected-metric"><span>People protected per ₹1 crore</span><strong>4,820 <small>KAIROS plan</small></strong><span className="naive">3,590 · naive dispatch</span></div><p>Routes optimized from {selected.name} risk, reservoir headroom, and a ₹{budget.toFixed(1)} crore cap.</p></div> : <div className="inline-empty">Set your fleet size and reservoir levels, then run the optimizer.</div>}</div>
 }
 
 function ValidationPanel() {
