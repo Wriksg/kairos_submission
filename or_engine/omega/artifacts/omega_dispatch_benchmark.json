@@ -22,7 +22,7 @@
       "cvar_95_unserved_kl": 12.0,
       "max_taluka_deprivation_pct": 100.0,
       "total_tanker_km": 20.0,
-      "runtime_ms": 115.17,
+      "runtime_ms": 38.77,
       "dead_stock_violations": null
     },
     "kairos_or_omega": {
@@ -33,7 +33,7 @@
       "cvar_95_unserved_kl": 12.0,
       "max_taluka_deprivation_pct": 100.0,
       "total_tanker_km": 60.0,
-      "runtime_ms": 169.43,
+      "runtime_ms": 23.67,
       "dead_stock_violations": null
     },
     "historical_2015_2016": {
