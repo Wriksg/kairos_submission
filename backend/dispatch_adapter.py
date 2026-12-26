@@ -81,7 +81,6 @@ def build_dispatch_problem(
         budget_inr=float(budget_lakhs) * 100000.0,
         tanker_volume_kl=tanker_volume_kl,
         v_daily_avail_kl=daily_avail_kl,
-        current_live_storage_mcm=live_mcm,
-        min_reserve_mcm=0.0,
+        reservoir_live_storage_mcm=live_mcm,
         rural_population_standin=pops,
     )

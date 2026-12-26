@@ -21,6 +21,7 @@ from backend.schemas import (
     WhatIfRequest,
     sanitize_json,
 )
+from backend.routers.v3_1 import router as v3_1_router
 from backend.state import AppState, load_app_state
 
 ROOT_DIR = Path(os.environ.get("KAIROS_ROOT_DIR", ".")).resolve()
@@ -28,6 +29,7 @@ TEMPLATES_ENV = Environment(
     loader=FileSystemLoader(str(Path(__file__).resolve().parent / "templates")),
     autoescape=select_autoescape(["html", "xml"]),
 )
+
 
 
 def _category_from_spei(spei: Optional[float]) -> str:
@@ -506,3 +508,5 @@ async def export_briefing(
 
     html = tpl.render(date=date, horizon=horizon, rows=scored, **ctx)
     return HTMLResponse(content=html)
+
+app.include_router(v3_1_router)

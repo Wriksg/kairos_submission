@@ -153,6 +153,7 @@ def build_production_dispatch_problem(
         v_daily_avail_kl=v_daily_avail_kl,
         reservoir_live_storage_mcm=live_mcm,
         reservoir_design_storage_mcm=design_mcm,
+        reservoir_dead_storage_mcm=np.full_like(live_mcm, float(min_reserve_mcm), dtype=float),
         rainfed_cropland_km2_standin=cropland_km2,
         provenance=(
             f"PRODUCTION_ADAPTER: world_model({horizon}, base={base_year}-d{base_dekad}, "
