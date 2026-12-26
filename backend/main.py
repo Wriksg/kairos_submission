@@ -12,6 +12,7 @@ from typing import Any, Literal, Optional
 
 import numpy as np
 import pandas as pd
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse, StreamingResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -161,6 +162,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="PROJECT KAIROS v3.1 API", version="3.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 
 def _state() -> AppState:
