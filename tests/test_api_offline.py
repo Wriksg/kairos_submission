@@ -50,14 +50,14 @@ def test_optimize_dispatch_shocked_benchmark():
         resp = client.post(
             "/api/v1/optimize-dispatch",
             json={
-                "date": "2018-10-11",
-                "horizon": "flash_20d",
+                "date": "2015-09-11",
+                "horizon": "seasonal_1m",
                 "n_tankers": 120,
                 "budget_lakhs": 1200.0,
                 "reservoir_storage_pct": {},
                 "what_if": {
-                    "date": "2018-10-11",
-                    "horizon": "flash_20d",
+                    "date": "2015-09-11",
+                    "horizon": "seasonal_1m",
                     "rain_delta_pct": -60.0,
                     "temp_delta_c": 5.0,
                 },
