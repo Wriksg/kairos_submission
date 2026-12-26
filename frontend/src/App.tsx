@@ -78,6 +78,15 @@ const reservoirs = [
   { name: 'Vishnupuri', district: 'Nanded', x: 837, y: 263, storage: 55 },
 ]
 
+const DISPLAY_NAME_TO_RES_ID: Record<string, string> = {
+  Jayakwadi: 'RES_JAY',
+  Yeldari: 'RES_YEL',
+  Majalgaon: 'RES_MAJ',
+  Manjara: 'RES_MAN',
+  'Lower Terna': 'RES_TER',
+  Vishnupuri: 'RES_VIS',
+}
+
 const tabs: { id: ActiveTab; label: string; icon: typeof Compass }[] = [
   { id: 'inspector', label: 'Inspector', icon: Compass },
   { id: 'whatif', label: 'What-If', icon: CloudRain },
@@ -285,8 +294,12 @@ function DispatchPanel({ selected, optimizerRun, setOptimizerRun }: { selected: 
     setOptimizerRun(true)
     const storageMap: Record<string, number> = {}
     reservoirs.forEach((hub, i) => {
-      storageMap[hub.name] = reservoirState[i]
+      const resId = DISPLAY_NAME_TO_RES_ID[hub.name]
+      if (resId) storageMap[resId] = reservoirState[i]
     })
+    if (import.meta.env.DEV) {
+      console.debug('[DispatchPanel] reservoir_storage_pct payload:', storageMap)
+    }
     postOptimizeDispatch({
       date: '2018-10-11',
       horizon: 'flash_20d',
