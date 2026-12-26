@@ -271,9 +271,49 @@ def _run_world_model_shock(st: AppState, req: WhatIfRequest) -> tuple[list[dict[
             wm = KairosWorldModel(st.root_dir)
             cache[root_key] = wm
         if hasattr(wm, "simulate_shock"):
-            shocked = wm.simulate_shock(slice_df, req.rain_delta_pct, req.temp_delta_c, req.horizon, st)
+            wm_cache_hits = getattr(st, "_wm_cache_hits", 0) + 1
+            setattr(st, "_wm_cache_hits", wm_cache_hits)
+            shock_cache = getattr(st, "_shock_cache", None)
+            if shock_cache is None:
+                shock_cache = {}
+                setattr(st, "_shock_cache", shock_cache)
+            s_key = (
+                root_key,
+                str(req.date),
+                str(req.horizon),
+                round(float(req.rain_delta_pct), 4),
+                round(float(req.temp_delta_c), 4),
+            )
+            shocked = shock_cache.get(s_key)
+            if shocked is None:
+                try:
+                    shocked = wm.simulate_shock(slice_df, req.rain_delta_pct, req.temp_delta_c, req.horizon, st)
+                except TypeError:
+                    base_year = int(str(req.date)[:4]) if str(req.date)[:4].isdigit() else 2023
+                    shocked = wm.simulate_shock(
+                        rain_delta=req.rain_delta_pct,
+                        temp_delta=req.temp_delta_c,
+                        base_year=base_year,
+                    )
+                shock_cache[s_key] = shocked
             if isinstance(shocked, list):
                 return baseline, shocked
+            if isinstance(shocked, dict):
+                # Adapt dict output into baseline-aligned shocked records if q50 values exist
+                flash = shocked.get("flash_20d") or {}
+                q50 = flash.get("q50") if isinstance(flash, dict) else None
+                tids = shocked.get("taluka_ids") or []
+                if q50 is not None and len(q50) == len(baseline):
+                    q_map = {str(t): float(v) for t, v in zip(tids, q50)} if tids else {}
+                    adapted = []
+                    for idx, item in enumerate(baseline):
+                        row = dict(item)
+                        tid = str(row.get("taluka_id", ""))
+                        val = q_map.get(tid, float(q50[idx]))
+                        row["median_forecast"] = val
+                        row["category"] = _category_from_spei(val)
+                        adapted.append(row)
+                    return baseline, adapted
     except Exception:
         pass
 
