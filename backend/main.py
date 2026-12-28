@@ -181,16 +181,6 @@ def _state() -> AppState:
     return st
 
 
-@app.get("/")
-def root():
-    return {
-        "service": "PROJECT KAIROS v3.1 API",
-        "status": "ok",
-        "health": "/api/v1/health",
-        "docs": "/docs",
-    }
-
-
 @app.get("/api/v1/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     st = _state()
@@ -568,3 +558,9 @@ async def export_briefing(
     return HTMLResponse(content=html)
 
 app.include_router(v3_1_router)
+
+from fastapi.staticfiles import StaticFiles
+from pathlib import Path as _Path
+_FRONTEND_DIST = _Path(__file__).resolve().parent.parent / "frontend" / "dist"
+if _FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=str(_FRONTEND_DIST), html=True), name="frontend")
