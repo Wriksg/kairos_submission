@@ -181,6 +181,16 @@ def _state() -> AppState:
     return st
 
 
+@app.get("/")
+def root():
+    return {
+        "service": "PROJECT KAIROS v3.1 API",
+        "status": "ok",
+        "health": "/api/v1/health",
+        "docs": "/docs",
+    }
+
+
 @app.get("/api/v1/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     st = _state()
